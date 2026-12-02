@@ -15,7 +15,7 @@
  * anterior (1 unidad, municion llena); el numero queda en SniperElite.Research.log.
  * Menu (Insert): ventana propia encima del juego para elegir objetos, cantidad y municion. Llama al mismo
  * metodo desde su hilo, igual que las teclas.
- * Compilar (MinGW 32 bits): gcc -O2 -shared -s -o SniperElite.Research.asi research.c -static-libgcc
+ * Compilar (MinGW 32 bits): gcc -O2 -shared -s -o SniperElite.Research.asi research.c -static-libgcc -lgdi32
  */
 #include <windows.h>
 #include <stdio.h>
