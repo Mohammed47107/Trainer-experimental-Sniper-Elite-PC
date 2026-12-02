@@ -16,4 +16,4 @@ Herramienta local: `SniperElite.Research.asi` (research.c). No se distribuye.
 - **Cuchillo (KNIFE)**: es un objeto de inventario con nombre e icono. Su modelo y sus animaciones de llevarlo (`knife_rest`, `knife_sling`, `knife_unsling`, `knife_prone_*`) están en level01a y level08a (Secure the Pilot; ahí también `knife_cut_8a_brother_kens_cut_t` de la escena del prisionero). En el jugador no se ve en la mano y no tiene animación de ataque, pero funciona: cuerpo a cuerpo, munición infinita, cadencia de ametralladora. En U-Bahn no se carga (el nivel no trae el modelo).
 - **Granada de humo**: existe como objeto, pero explota como una granada normal (sin efecto de humo).
 - **Tank shell**: el proyectil del cañón de los tanques es un arma más del inventario (invisible en la mano; dispara el proyectil explosivo). Los tanques usan el mismo sistema de armas (`Snipe_Weapon_Array_Tank`).
-- **MG42** también se puede llevar.
+- **MG42** también se puede llevar, pero es la MG42 normal del juego, no la de los trailers: en la versión final se reemplazó el modelo.
