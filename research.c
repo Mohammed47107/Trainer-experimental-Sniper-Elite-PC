@@ -184,18 +184,20 @@ static void give(int t, int n, const char *why)
     logr(m, t);
     snprintf(g_msg, sizeof g_msg, "Dado: %s x%d", g_items[t], n);
 }
-/* arma en las manos: sistema de armas + 0x5c = manos; 0x517ff0 devuelve el objeto de la mano (ranura 3 o 2),
- * tipo en +0xc. 0x5182f0(tipo) = cuantos hay. Metodo +0x14 = 0x518790(tipo, cantidad, modo): modo 1 lo quita
+/* arma en las manos: sistema de armas + 0x5c = manos (4 ranuras; 0x513f90(ranura) devuelve el TIPO del objeto de
+ * esa ranura, el objeto esta en manos+4+ranura*4 y su tipo en +0xc). 0x517ff0 devuelve el tipo de la ranura 3, si
+ * no la 2 (la del arma en la mano). 0x5182f0(tipo) = cuantos hay. Metodo +0x14 = 0x518790(tipo, cantidad, modo): modo 1 lo quita
  * del inventario, modo 0 lo suelta al suelo (lo deja el objeto de la mano). */
 static void drop_held(int mode)
 {
-    BYTE *obj;
-    int t, n;
+    int t, n, k, sl[4];
+    char m0[128];
     if (!give_ok()) { snprintf(g_msg, sizeof g_msg, "Aun no hay jugador: entra en una mision"); return; }
-    obj = ((BYTE *(__thiscall *)(void *))0x517ff0)(g_wsys);
-    if (!obj || IsBadReadPtr(obj, 0x10)) { snprintf(g_msg, sizeof g_msg, "No tienes nada en las manos"); return; }
-    t = *(int *)(obj + 0xc);
-    if (t < 1 || t > 39) { snprintf(g_msg, sizeof g_msg, "Objeto en las manos desconocido (%d)", t); return; }
+    for (k = 0; k < 4; k++) sl[k] = ((int (__thiscall *)(void *, int))0x513f90)((BYTE *)g_wsys + 0x5c, k);
+    snprintf(m0, sizeof m0, "manos: ranuras %%d %d %d %d", sl[1], sl[2], sl[3]);
+    logr(m0, sl[0]);
+    t = ((int (__thiscall *)(void *))0x517ff0)(g_wsys);
+    if (t < 1 || t > 39) { snprintf(g_msg, sizeof g_msg, "No tienes nada en las manos"); return; }
     n = ((int (__thiscall *)(void *, int))0x5182f0)(g_wsys, t);
     if (n < 1) n = 1;
     ((void (__thiscall *)(void *, int, int, int))(*(DWORD **)g_wsys)[5])(g_wsys, t, mode ? n : 1, mode);
