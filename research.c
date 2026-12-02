@@ -4,6 +4,10 @@
  * scripts\research\<n>.bin, para buscar dentro los modelos y cinematicas. Solo uso personal.
  *   0x46b720(i): prepara el descompresor del archivo abierto en la ranura i
  *   0x46b270(i, destino, n): lee n bytes de la ranura i (descomprimidos si el archivo lo esta)
+ * Modelos de rifle: la tabla 0x726448 da el nombre del modelo de cada tipo de arma (0 springfield = G43,
+ * 1 nagan_scope = Mosin, 2 mauser_scope = SVT, 3 nagan y 4 mauser = solo NPC). [Rifles] del ini cambia a que
+ * modelo apunta cada tipo (para todos los que lo lleven). El modelo tiene que estar en el nivel: mauser
+ * esta en U-Bahn (level04a); en otros niveles puede no verse o colgar el juego.
  * Compilar (MinGW 32 bits): gcc -O2 -shared -s -o SniperElite.Research.asi research.c -static-libgcc
  */
 #include <windows.h>
@@ -53,6 +57,37 @@ static int __cdecl hkRead(int i, void *dst, int n)
     return r;
 }
 
+static const char *const g_rifles[5] = {"springfield", "nagan_scope", "mauser_scope", "nagan", "mauser"};
+static void swap_rifles(const char *ini)
+{
+    static const char *const key[3] = {"G43", "Mosin", "SVT"};
+    DWORD *tab = (DWORD *)0x726448, orig[5], old;
+    int k, j;
+    if (IsBadReadPtr(tab, 20)) return;
+    memcpy(orig, tab, sizeof orig);
+    for (k = 0; k < 5; k++) if (IsBadReadPtr((void *)orig[k], 4) || strcmp((const char *)orig[k], g_rifles[k])) return;   /* exe distinto */
+    for (k = 0; k < 3; k++) {
+        char v[32];
+        GetPrivateProfileStringA("Rifles", key[k], g_rifles[k], v, sizeof v, ini);
+        for (j = 0; j < 5; j++) if (!_stricmp(v, g_rifles[j]) && j != k) {
+            VirtualProtect(&tab[k], 4, PAGE_READWRITE, &old);
+            tab[k] = orig[j];
+            VirtualProtect(&tab[k], 4, old, &old);
+        }
+    }
+}
+static void write_ini(const char *ini)
+{
+    FILE *f = fopen(ini, "w");
+    if (!f) return;
+    fprintf(f, "; Sniper Elite - Research (herramienta local)\n"
+               "; Modelo que se ve en cada rifle del jugador (y de los NPC que lo lleven):\n"
+               "; springfield, nagan_scope, mauser_scope, nagan (Mosin sin mira), mauser (Kar98k sin mira).\n"
+               "; El modelo tiene que estar cargado en el nivel (mauser: U-Bahn); si no, puede no verse o colgarse.\n\n"
+               "[Rifles]\nG43=springfield\nMosin=nagan_scope\nSVT=mauser_scope\n");
+    fclose(f);
+}
+
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
 {
     (void)r;
@@ -67,6 +102,12 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
         s[1] = 0;
         snprintf(d, sizeof d, "%sresearch", g_dir);
         CreateDirectoryA(d, NULL);
+        {
+            char ini[MAX_PATH];
+            snprintf(ini, sizeof ini, "%sSniperElite.Research.ini", g_dir);
+            if (GetFileAttributesA(ini) == INVALID_FILE_ATTRIBUTES) write_ini(ini);
+            swap_rifles(ini);
+        }
         oCmp = (PFN_CMP)detour(0x46b720, (void *)hkCmp, 5, eC);
         oRead = (PFN_READ)detour(0x46b270, (void *)hkRead, 5, eR);
     }
