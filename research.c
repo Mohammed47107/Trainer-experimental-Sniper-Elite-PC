@@ -13,7 +13,7 @@
  * inicial con el metodo +0x10 = 0x519c90(tipo 1..39, cantidad, municion, opcion) desde 0x56d4b0. Se guarda
  * el del jugador (llamada que vuelve a 0x56d549/0x56d558) y con Re Pag / Av Pag se le da el tipo siguiente /
  * anterior (1 unidad, municion llena); el numero queda en SniperElite.Research.log.
- * Menu (Insert): ventana propia encima del juego para elegir objetos, cantidad y municion. Llama al mismo
+ * Menu tipo trainer (Insert): capa encima de la ventana del juego, con el teclado numerico. Llama al mismo
  * metodo desde su hilo, igual que las teclas.
  * Compilar (MinGW 32 bits): gcc -O2 -shared -s -o SniperElite.Research.asi research.c -static-libgcc -lgdi32
  */
@@ -134,8 +134,42 @@ static DWORD WINAPI key_thread(LPVOID p)
     return 0;
 }
 
-/* ---- Menu de objetos (Insert) ---- */
-static HWND g_menu, g_list, g_qty, g_status;
+/* ---- Menu tipo trainer (Insert) ----
+ * Capa transparente encima de la ventana del juego (no le quita el foco). Flechas o teclado numerico:
+ * arriba/abajo (8/2) moverse, Enter (5) elegir, Retroceso (0) volver, izquierda/derecha (4/6) cantidad.
+ * Solo responde con el juego en primer plano. */
+typedef struct { const char *label; int type, qty, sub; } MENTRY;   /* sub: >0 submenu, <0 accion especial */
+static MENTRY g_m0[] = {
+    {"Armas", 0, 0, 1}, {"Municion", 0, 0, 2}, {"Granadas y explosivos", 0, 0, 3},
+    {"Curacion y equipo", 0, 0, 4}, {"Objetos raros", 0, 0, 5},
+    {"Todo el arsenal", 0, 0, -1}, {"Municion llena", 0, 0, -2}};
+static MENTRY g_m1[] = {
+    {"G43 (francotirador)", 19, 1, 0}, {"M91 / Mosin (francotirador)", 20, 1, 0}, {"SVT (francotirador)", 21, 1, 0},
+    {"M91 / Mosin sin mira", 31, 1, 0}, {"98K / Kar98k sin mira", 32, 1, 0}, {"Luger", 22, 1, 0}, {"P-38", 23, 1, 0},
+    {"PPSh-41", 24, 1, 0}, {"MP-40", 25, 1, 0}, {"MG-42", 26, 1, 0}, {"DP-28", 27, 1, 0},
+    {"Panzerschreck", 29, 1, 0}, {"Panzerfaust (PF-60)", 8, 1, 0}, {"Cuchillo", 12, 1, 0}, {"Proyectil de tanque", 7, 1, 0}};
+static MENTRY g_m2[] = {
+    {"Municion de pistola", 1, 50, 0}, {"Municion de rifle", 2, 50, 0}, {"Municion de PPSh-41", 3, 100, 0},
+    {"Municion de MP-40", 4, 100, 0}, {"Municion de MG-42", 5, 100, 0}, {"Municion de DP-28", 6, 100, 0},
+    {"Cohetes de Panzerschreck", 37, 5, 0}};
+static MENTRY g_m3[] = {
+    {"Granada de fragmentacion", 10, 5, 0}, {"Granada de palo", 9, 5, 0}, {"Granada de humo", 11, 5, 0},
+    {"Granada trampa", 30, 3, 0}, {"Bomba de tiempo", 28, 2, 0}, {"TNT", 15, 2, 0}, {"Piedra", 18, 10, 0}};
+static MENTRY g_m4[] = {
+    {"Botiquin", 13, 1, 0}, {"Venda", 14, 1, 0}, {"Casco", 16, 1, 0}, {"Prismaticos", 17, 1, 0}};
+static MENTRY g_m5[] = {
+    {"Cubo", 33, 1, 0}, {"Panzerfaust usado", 34, 1, 0}, {"Caja de comida", 35, 1, 0}, {"Estaca", 36, 1, 0},
+    {"Chapa de identificacion", 38, 1, 0}, {"Desconocido", 39, 1, 0}};
+static struct { const char *title; MENTRY *e; int n; } g_menus[] = {
+    {"PRINCIPAL", g_m0, 7}, {"ARMAS", g_m1, 15}, {"MUNICION", g_m2, 7}, {"GRANADAS Y EXPLOSIVOS", g_m3, 7},
+    {"CURACION Y EQUIPO", g_m4, 4}, {"OBJETOS RAROS", g_m5, 6}};
+static int g_cur, g_sel[6], g_back[8], g_depth;
+static char g_msg[96] = "Flechas mover - Enter elegir - Retroceso volver";
+static HWND g_ov, g_game;
+#define MW 380
+#define ROWH 28
+#define HEADH 58
+
 static int give_ok(void)
 {
     return g_wsys && !IsBadReadPtr(g_wsys, 0x100) && *(DWORD *)g_wsys == 0x70db58;
@@ -143,85 +177,167 @@ static int give_ok(void)
 static void give(int t, int n, const char *why)
 {
     char m[128];
-    if (!give_ok()) { SetWindowTextA(g_status, "Aun no hay jugador: entra en una mision primero."); return; }
+    if (!give_ok()) { snprintf(g_msg, sizeof g_msg, "Aun no hay jugador: entra en una mision"); return; }
     oAddItem(g_wsys, NULL, t, n, -1, 0);
     snprintf(m, sizeof m, "%s: tipo %%d (%s) x%d", why, g_items[t], n);
     logr(m, t);
-    snprintf(m, sizeof m, "Dado: %s x%d", g_items[t], n);
-    SetWindowTextA(g_status, m);
+    snprintf(g_msg, sizeof g_msg, "Dado: %s x%d", g_items[t], n);
+}
+static void menu_select(void)
+{
+    MENTRY *e = &g_menus[g_cur].e[g_sel[g_cur]];
+    if (e->sub > 0) { if (g_depth < 8) g_back[g_depth++] = g_cur; g_cur = e->sub; }
+    else if (e->sub == -1) {
+        static const int w[] = {7, 8, 9, 10, 11, 12, 15, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
+        int k;
+        for (k = 0; k < (int)(sizeof w / sizeof w[0]); k++) give(w[k], 1, "menu arsenal");
+        if (give_ok()) snprintf(g_msg, sizeof g_msg, "Dado todo el arsenal");
+    } else if (e->sub == -2) {
+        int t;
+        for (t = 1; t <= 6; t++) give(t, 200, "menu municion");
+        if (give_ok()) snprintf(g_msg, sizeof g_msg, "Municion llena (200 de cada tipo)");
+    } else give(e->type, e->qty, "menu");
+}
+static void fill(HDC dc, int x, int y, int w, int h, COLORREF c)
+{
+    RECT r = {x, y, x + w, y + h};
+    HBRUSH b = CreateSolidBrush(c);
+    FillRect(dc, &r, b);
+    DeleteObject(b);
+}
+static void text(HDC dc, int x, int y, int w, int h, const char *s, COLORREF c, UINT fl)
+{
+    RECT r = {x, y, x + w, y + h};
+    SetTextColor(dc, c);
+    DrawTextA(dc, s, -1, &r, fl | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+}
+static int menu_height(void) { return HEADH + 26 + g_menus[g_cur].n * ROWH + 30; }
+static void menu_paint(HWND h)
+{
+    PAINTSTRUCT ps;
+    HDC wdc = BeginPaint(h, &ps), dc = CreateCompatibleDC(wdc);
+    int n = g_menus[g_cur].n, H = menu_height(), i;
+    HBITMAP bm = CreateCompatibleBitmap(wdc, MW, H);
+    HGDIOBJ obm = SelectObject(dc, bm);
+    HFONT big = CreateFontA(30, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, "Georgia");
+    HFONT fnt = CreateFontA(18, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, "Segoe UI");
+    HFONT sm = CreateFontA(15, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, "Segoe UI");
+    HGDIOBJ of = SelectObject(dc, big);
+    char buf[64];
+    SetBkMode(dc, TRANSPARENT);
+    fill(dc, 0, 0, MW, HEADH, RGB(120, 18, 18));
+    fill(dc, 0, HEADH - 4, MW, 4, RGB(200, 160, 60));
+    text(dc, 0, 0, MW, HEADH - 4, "SNIPER ELITE", RGB(245, 235, 210), DT_CENTER);
+    SelectObject(dc, sm);
+    fill(dc, 0, HEADH, MW, 26, RGB(10, 10, 10));
+    text(dc, 10, HEADH, MW - 20, 26, g_menus[g_cur].title, RGB(200, 160, 60), DT_LEFT);
+    snprintf(buf, sizeof buf, "%d / %d", g_sel[g_cur] + 1, n);
+    text(dc, 10, HEADH, MW - 20, 26, buf, RGB(200, 200, 200), DT_RIGHT);
+    SelectObject(dc, fnt);
+    for (i = 0; i < n; i++) {
+        MENTRY *e = &g_menus[g_cur].e[i];
+        int y = HEADH + 26 + i * ROWH, on = i == g_sel[g_cur];
+        COLORREF fg = on ? RGB(15, 15, 15) : RGB(235, 235, 235);
+        fill(dc, 0, y, MW, ROWH, on ? RGB(235, 235, 235) : RGB(22, 22, 22));
+        text(dc, 12, y, MW - 24, ROWH, e->label, fg, DT_LEFT);
+        if (e->sub > 0) text(dc, 12, y, MW - 24, ROWH, ">", fg, DT_RIGHT);
+        else if (e->sub == 0) {
+            snprintf(buf, sizeof buf, "< %d >", e->qty);
+            text(dc, 12, y, MW - 24, ROWH, buf, on ? RGB(120, 18, 18) : RGB(200, 160, 60), DT_RIGHT);
+        }
+    }
+    SelectObject(dc, sm);
+    fill(dc, 0, H - 30, MW, 30, RGB(10, 10, 10));
+    text(dc, 10, H - 30, MW - 20, 30, g_msg, RGB(200, 200, 200), DT_LEFT | DT_END_ELLIPSIS);
+    BitBlt(wdc, 0, 0, MW, H, dc, 0, 0, SRCCOPY);
+    SelectObject(dc, of); DeleteObject(big); DeleteObject(fnt); DeleteObject(sm);
+    SelectObject(dc, obm); DeleteObject(bm); DeleteDC(dc);
+    EndPaint(h, &ps);
 }
 static LRESULT CALLBACK menu_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
-    if (msg == WM_COMMAND) {
-        int id = LOWORD(wp), n;
-        char v[16];
-        GetWindowTextA(g_qty, v, sizeof v);
-        n = atoi(v); if (n < 1) n = 1; if (n > 999) n = 999;
-        if (id == 10 || id == IDOK || (id == 3 && HIWORD(wp) == LBN_DBLCLK)) {   /* dar seleccionados */
-            int sel[40], k, c = (int)SendMessageA(g_list, LB_GETSELITEMS, 40, (LPARAM)sel);
-            if (c <= 0) SetWindowTextA(g_status, "Elige uno o varios objetos de la lista.");
-            for (k = 0; k < c; k++) give(sel[k] + 1, n, "menu");
-        } else if (id == 11) {   /* municion de todas las armas */
-            int t;
-            for (t = 1; t <= 6; t++) give(t, 200, "menu municion");
-            SetWindowTextA(g_status, "Dada municion de todas las armas (x200).");
-        } else if (id == 12) {   /* todo el arsenal */
-            static const int w[] = {7, 8, 9, 10, 11, 12, 15, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
-            int k;
-            for (k = 0; k < (int)(sizeof w / sizeof w[0]); k++) give(w[k], 1, "menu arsenal");
-            SetWindowTextA(g_status, "Dado todo el arsenal (una unidad de cada arma).");
-        } else if (id == 13) {   /* curacion */
-            give(13, 3, "menu"); give(14, 3, "menu");
-            SetWindowTextA(g_status, "Dados 3 botiquines y 3 vendas.");
-        }
-        return 0;
-    }
-    if (msg == WM_CLOSE) { ShowWindow(h, SW_HIDE); return 0; }
+    if (msg == WM_PAINT) { menu_paint(h); return 0; }
+    if (msg == WM_ERASEBKGND) return 1;
+    if (msg == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
     return DefWindowProcA(h, msg, wp, lp);
+}
+static BOOL CALLBACK find_game(HWND h, LPARAM lp)
+{
+    DWORD pid;
+    (void)lp;
+    GetWindowThreadProcessId(h, &pid);
+    if (pid == GetCurrentProcessId() && h != g_ov && IsWindowVisible(h) && !GetWindow(h, GW_OWNER)) { g_game = h; return FALSE; }
+    return TRUE;
+}
+static void menu_place(void)
+{
+    POINT p = {30, 70};
+    if (!g_game || !IsWindow(g_game)) { g_game = NULL; EnumWindows(find_game, 0); }
+    if (g_game) ClientToScreen(g_game, &p);
+    SetWindowPos(g_ov, HWND_TOPMOST, p.x, p.y, MW, menu_height(), SWP_NOACTIVATE);
+    InvalidateRect(g_ov, NULL, FALSE);
+}
+static int key_rep(int down, int *was, int *held)
+{
+    /* pulsacion nueva, o repeticion si se mantiene */
+    int r = 0;
+    if (down && !*was) { r = 1; *held = 0; }
+    else if (down && ++*held > 12) { r = 1; *held = 9; }
+    *was = down;
+    return r;
 }
 static DWORD WINAPI menu_thread(LPVOID p)
 {
     WNDCLASSA wc;
     MSG m;
-    HFONT f = (HFONT)GetStockObject(DEFAULT_GUI_FONT);
-    int i, was = 0;
+    int wIns = 0, w8 = 0, w2 = 0, w5 = 0, w0 = 0, w4 = 0, w6 = 0, h8 = 0, h2 = 0, h4 = 0, h6 = 0;
     (void)p;
     memset(&wc, 0, sizeof wc);
-    wc.lpfnWndProc = menu_proc; wc.hInstance = GetModuleHandleA(NULL); wc.lpszClassName = "SEResearchMenu";
-    wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1); wc.hCursor = LoadCursor(NULL, IDC_ARROW);
+    wc.lpfnWndProc = menu_proc; wc.hInstance = GetModuleHandleA(NULL); wc.lpszClassName = "SEResearchTrainer";
+    wc.hCursor = LoadCursor(NULL, IDC_ARROW);
     RegisterClassA(&wc);
-    g_menu = CreateWindowExA(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, "SEResearchMenu", "Objetos (Insert para mostrar u ocultar)",
-                             WS_CAPTION | WS_SYSMENU, 40, 80, 330, 560, NULL, NULL, wc.hInstance, NULL);
-    g_list = CreateWindowExA(WS_EX_CLIENTEDGE, "LISTBOX", NULL, WS_CHILD | WS_VISIBLE | WS_VSCROLL | LBS_EXTENDEDSEL | LBS_NOTIFY,
-                             10, 10, 300, 330, g_menu, (HMENU)3, wc.hInstance, NULL);
-    for (i = 1; i <= 39; i++) {
-        char t[64];
-        snprintf(t, sizeof t, "%2d  %s", i, g_items[i]);
-        SendMessageA(g_list, LB_ADDSTRING, 0, (LPARAM)t);
-    }
-    CreateWindowA("STATIC", "Cantidad:", WS_CHILD | WS_VISIBLE, 10, 350, 60, 20, g_menu, NULL, wc.hInstance, NULL);
-    g_qty = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "1", WS_CHILD | WS_VISIBLE | ES_NUMBER, 75, 347, 60, 22, g_menu, (HMENU)2, wc.hInstance, NULL);
-    CreateWindowA("BUTTON", "Dar seleccionados", WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, 145, 346, 165, 24, g_menu, (HMENU)10, wc.hInstance, NULL);
-    CreateWindowA("BUTTON", "Municion de todas las armas", WS_CHILD | WS_VISIBLE, 10, 380, 300, 24, g_menu, (HMENU)11, wc.hInstance, NULL);
-    CreateWindowA("BUTTON", "Todo el arsenal", WS_CHILD | WS_VISIBLE, 10, 410, 300, 24, g_menu, (HMENU)12, wc.hInstance, NULL);
-    CreateWindowA("BUTTON", "Botiquines y vendas", WS_CHILD | WS_VISIBLE, 10, 440, 300, 24, g_menu, (HMENU)13, wc.hInstance, NULL);
-    g_status = CreateWindowA("STATIC", "Doble clic en un objeto para darlo. Ctrl/Mayus para elegir varios.", WS_CHILD | WS_VISIBLE,
-                             10, 472, 300, 44, g_menu, NULL, wc.hInstance, NULL);
-    {
-        HWND c = GetWindow(g_menu, GW_CHILD);
-        for (; c; c = GetWindow(c, GW_HWNDNEXT)) SendMessageA(c, WM_SETFONT, (WPARAM)f, TRUE);
-    }
+    g_ov = CreateWindowExA(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT,
+                           "SEResearchTrainer", "Trainer", WS_POPUP, 0, 0, MW, 200, NULL, NULL, wc.hInstance, NULL);
+    SetLayeredWindowAttributes(g_ov, 0, 235, LWA_ALPHA);
     for (;;) {
-        int k = GetAsyncKeyState(VK_INSERT) & 0x8000;
-        if (k && !was) {
-            if (IsWindowVisible(g_menu)) ShowWindow(g_menu, SW_HIDE);
-            else { ShowWindow(g_menu, SW_SHOW); SetForegroundWindow(g_menu); }
+        HWND fg = GetForegroundWindow();
+        DWORD pid = 0;
+        int focus, vis = IsWindowVisible(g_ov), redraw = 0, ins;
+        if (fg) GetWindowThreadProcessId(fg, &pid);
+        focus = pid == GetCurrentProcessId();
+        ins = (GetAsyncKeyState(VK_INSERT) & 0x8000) != 0;
+        if (focus && ins && !wIns) {
+            if (vis) ShowWindow(g_ov, SW_HIDE);
+            else { menu_place(); ShowWindow(g_ov, SW_SHOWNOACTIVATE); }
+            vis = !vis;
         }
-        was = k;
-        while (PeekMessageA(&m, NULL, 0, 0, PM_REMOVE)) {
-            if (!IsDialogMessageA(g_menu, &m)) { TranslateMessage(&m); DispatchMessageA(&m); }
+        wIns = ins;
+        if (vis && !focus) { ShowWindow(g_ov, SW_HIDE); vis = 0; }
+        if (vis) {
+            int n = g_menus[g_cur].n, *s = &g_sel[g_cur];
+            MENTRY *e = &g_menus[g_cur].e[*s];
+#define DOWN2(a, b) (((GetAsyncKeyState(a) | GetAsyncKeyState(b)) & 0x8000) != 0)
+            int up = key_rep(DOWN2(VK_UP, VK_NUMPAD8), &w8, &h8);
+            int dn = key_rep(DOWN2(VK_DOWN, VK_NUMPAD2), &w2, &h2);
+            int lf = key_rep(DOWN2(VK_LEFT, VK_NUMPAD4), &w4, &h4);
+            int rt = key_rep(DOWN2(VK_RIGHT, VK_NUMPAD6), &w6, &h6);
+            int k5 = DOWN2(VK_RETURN, VK_NUMPAD5), k0 = DOWN2(VK_BACK, VK_NUMPAD0);
+            if (up) { *s = (*s + n - 1) % n; redraw = 1; }
+            if (dn) { *s = (*s + 1) % n; redraw = 1; }
+            if ((lf || rt) && e->sub == 0) {
+                int step = e->qty >= 20 ? 10 : 1;
+                e->qty += rt ? step : -step;
+                if (e->qty < 1) e->qty = 1;
+                if (e->qty > 999) e->qty = 999;
+                redraw = 1;
+            }
+            if (k5 && !w5) { menu_select(); redraw = 1; }
+            if (k0 && !w0 && g_depth > 0) { g_cur = g_back[--g_depth]; redraw = 1; }
+            w5 = k5; w0 = k0;
+            if (redraw) menu_place();
         }
-        Sleep(20);
+        while (PeekMessageA(&m, NULL, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageA(&m); }
+        Sleep(16);
     }
     return 0;
 }
