@@ -228,10 +228,12 @@ static void drop_held(int mode)
     for (k = 0; k < 4; k++) sl[k] = ((int (__thiscall *)(void *, int))0x513f90)((BYTE *)g_wsys + 0x5c, k);
     snprintf(m0, sizeof m0, "manos: ranuras %%d %d %d %d", sl[1], sl[2], sl[3]);
     logr(m0, sl[0]);
-    t = sl[0];   /* hueco 0 = el arma en la mano (los 2 y 3 son las guardadas) */
+    t = ((int (__thiscall *)(void *))0x517ff0)(g_wsys);   /* huecos 3/2 = el arma en la mano (al soltar la MG-42 el
+                                                            * juego quito el tipo de esos huecos; el 0 es el fusil) */
     if (t < 1 || t > 39) { snprintf(g_msg, sizeof g_msg, "No tienes nada en las manos"); return; }
     n = ((int (__thiscall *)(void *, int))0x5182f0)(g_wsys, t);
     if (n < 1) n = 1;
+    /* como el juego al soltar un arma (0x571494): quitar x1 en modo 1; para objetos con varias unidades, todas */
     ((void (__thiscall *)(void *, int, int, int))(*(DWORD **)g_wsys)[5])(g_wsys, t, mode ? n : 1, mode);
     {
         char m[128];
