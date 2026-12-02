@@ -403,45 +403,52 @@ static int str_at(DWORD p, char *out, int n)
 }
 static void dump_npcs(void)
 {
-    DWORD *list = (DWORD *)0x75a35c, **bk;
+    /* cuatro tablas de entidades por clase: 0x75a340 (cuerpos que el HUD nombra al apuntar: tipo en +0xf4),
+     * 0x75a35c (NPC con IA en +0x280), 0x75a378 y 0x75a390 (la del juego en red) */
+    static const DWORD lists[4] = {0x75a340, 0x75a35c, 0x75a378, 0x75a390};
     char p[MAX_PATH];
     FILE *f;
-    int b, n, cnt = 0;
-    if (IsBadReadPtr(list, 8)) return;
-    bk = (DWORD **)list[0]; n = (int)list[1];
-    if (!bk || n <= 0 || n > 100000 || IsBadReadPtr(bk, n * 4)) return;
+    int li, cnt = 0;
     snprintf(p, sizeof p, "%sSniperElite.Research.npc.txt", g_dir);
     f = fopen(p, "w");
     if (!f) return;
-    for (b = 0; b < n; b++) {
-        DWORD *node;
-        for (node = bk[b]; node && !IsBadReadPtr(node, 12); node = (DWORD *)node[2]) {
-            BYTE *o = (BYTE *)node[0];
-            int k, ns = 0;
-            if (!o || IsBadReadPtr(o, 0x800)) continue;
-            cnt++;
-            fprintf(f, "NPC %p vtabla %08lx", o, *(DWORD *)o);
-            {   /* posicion como en los personajes de jugador: +4 -> tabla virtual base, +8 desplazamiento, +0xc nodo */
-                BYTE *vb = *(BYTE **)(o + 4), *nd;
-                if (vb && !IsBadReadPtr(vb, 12) && !IsBadReadPtr(o + 4 + *(int *)(vb + 8) + 0xc, 4)) {
-                    nd = *(BYTE **)(o + 4 + *(int *)(vb + 8) + 0xc);
-                    if (nd && !IsBadReadPtr(nd + 8, 12)) fprintf(f, " pos (%.1f, %.1f, %.1f)", *(float *)(nd + 8), *(float *)(nd + 0xc), *(float *)(nd + 0x10));
+    for (li = 0; li < 4; li++) {
+        DWORD *list = (DWORD *)lists[li], **bk;
+        int b, n;
+        if (IsBadReadPtr(list, 8)) continue;
+        bk = (DWORD **)list[0]; n = (int)list[1];
+        fprintf(f, "=== lista %08lx (%d cubetas)", lists[li], n); fputc(10, f);
+        if (!bk || n <= 0 || n > 100000 || IsBadReadPtr(bk, n * 4)) continue;
+        for (b = 0; b < n; b++) {
+            DWORD *node;
+            for (node = bk[b]; node && !IsBadReadPtr(node, 12); node = (DWORD *)node[2]) {
+                BYTE *o = (BYTE *)node[0];
+                int k, ns = 0;
+                if (!o || IsBadReadPtr(o, 0x800)) continue;
+                cnt++;
+                fprintf(f, "NPC %p lista %08lx vtabla %08lx clave %08lx", o, lists[li], *(DWORD *)o, node[1]);
+                {
+                    BYTE *vb = *(BYTE **)(o + 4), *nd;
+                    if (vb && !IsBadReadPtr(vb, 12) && !IsBadReadPtr(o + 4 + *(int *)(vb + 8) + 0xc, 4)) {
+                        nd = *(BYTE **)(o + 4 + *(int *)(vb + 8) + 0xc);
+                        if (nd && !IsBadReadPtr(nd + 8, 12)) fprintf(f, " pos (%.1f, %.1f, %.1f)", *(float *)(nd + 8), *(float *)(nd + 0xc), *(float *)(nd + 0x10));
+                    }
                 }
-            }
-            for (k = 0; k < 0x800 && ns < 6; k += 4) {
-                char t[40];
-                if (str_at(*(DWORD *)(o + k), t, sizeof t)) { fprintf(f, " [+%x \"%s\"]", k, t); ns++; }
-            }
-            fputc(10, f);
-            for (k = 0; k < 0x800; k += 4) {
-                if (k % 64 == 0) fprintf(f, "  %03x:", k);
-                fprintf(f, " %08lx", *(DWORD *)(o + k));
-                if (k % 64 == 60) fputc(10, f);
+                for (k = 0; k < 0x800 && ns < 6; k += 4) {
+                    char t[40];
+                    if (str_at(*(DWORD *)(o + k), t, sizeof t)) { fprintf(f, " [+%x \"%s\"]", k, t); ns++; }
+                }
+                fputc(10, f);
+                for (k = 0; k < 0x800; k += 4) {
+                    if (k % 64 == 0) fprintf(f, "  %03x:", k);
+                    fprintf(f, " %08lx", *(DWORD *)(o + k));
+                    if (k % 64 == 60) fputc(10, f);
+                }
             }
         }
     }
     fclose(f);
-    logr("volcados %d NPC en SniperElite.Research.npc.txt", cnt);
+    logr("volcadas %d entidades en SniperElite.Research.npc.txt", cnt);
 }
 
 /* ---- Aliados (experimental) ----
