@@ -8,6 +8,10 @@
  * 1 nagan_scope = Mosin, 2 mauser_scope = SVT, 3 nagan y 4 mauser = solo NPC). [Rifles] del ini cambia a que
  * modelo apunta cada tipo (para todos los que lo lleven). El modelo tiene que estar en el nivel: mauser
  * esta en U-Bahn (level04a); en otros niveles puede no verse o colgar el juego.
+ * Objetos: el sistema de armas del jugador (vtabla 0x70db58, objeto en personaje+0x1e8) recibe su equipo
+ * inicial con el metodo +0x10 = 0x519c90(tipo 1..39, cantidad, municion, opcion) desde 0x56d4b0. Se guarda
+ * el del jugador (llamada que vuelve a 0x56d549/0x56d558) y con Re Pag / Av Pag se le da el tipo siguiente /
+ * anterior (1 unidad, municion llena); el numero queda en SniperElite.Research.log.
  * Compilar (MinGW 32 bits): gcc -O2 -shared -s -o SniperElite.Research.asi research.c -static-libgcc
  */
 #include <windows.h>
@@ -55,6 +59,46 @@ static int __cdecl hkRead(int i, void *dst, int n)
     int r = oRead(i, dst, n);
     if (i >= 0 && i < 16 && g_out[i] && dst && n > 0) { fwrite(dst, 1, n, g_out[i]); fflush(g_out[i]); }
     return r;
+}
+
+typedef void (__fastcall *PFN_ADDITEM)(void *, void *, int, int, int, int);
+static PFN_ADDITEM oAddItem;
+static void *volatile g_wsys;
+static void logr(const char *fmt, int a)
+{
+    char p[MAX_PATH]; FILE *f;
+    snprintf(p, sizeof p, "%sSniperElite.Research.log", g_dir);
+    f = fopen(p, "a");
+    if (!f) return;
+    fprintf(f, fmt, a); fputc(10, f); fclose(f);
+}
+static void __fastcall hkAddItem(void *self, void *unused, int type, int n, int ammo, int opt)
+{
+    DWORD ra = (DWORD)__builtin_return_address(0);
+    if (ra == 0x56d549 || ra == 0x56d558) { g_wsys = self; logr("sistema de armas del jugador guardado (rifle tipo %d)", type); }
+    oAddItem(self, unused, type, n, ammo, opt);
+}
+static DWORD WINAPI key_thread(LPVOID p)
+{
+    int t = 0, was[2] = {0, 0};
+    (void)p;
+    for (;;) {
+        int k[2], d;
+        Sleep(30);
+        k[0] = GetAsyncKeyState(VK_PRIOR) & 0x8000; k[1] = GetAsyncKeyState(VK_NEXT) & 0x8000;
+        for (d = 0; d < 2; d++) {
+            if (k[d] && !was[d] && g_wsys && !IsBadReadPtr(g_wsys, 0x100) && *(DWORD *)g_wsys == 0x70db58) {
+                t += d ? -1 : 1;
+                if (t < 1) t = 39;
+                if (t > 39) t = 1;
+                logr("dado al jugador: tipo %d", t);
+                oAddItem(g_wsys, NULL, t, 1, -1, 0);
+                MessageBeep(MB_OK);
+            }
+            was[d] = k[d];
+        }
+    }
+    return 0;
 }
 
 static const char *const g_rifles[5] = {"springfield", "nagan_scope", "mauser_scope", "nagan", "mauser"};
@@ -109,6 +153,16 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
             if (GetFileAttributesA(ini) == INVALID_FILE_ATTRIBUTES) write_ini(ini);
             swap_rifles(ini);
             g_dump = GetPrivateProfileIntA("Volcado", "Activado", 0, ini);
+        }
+        {   /* metodo +0x10 del sistema de armas: se cambia la entrada de la vtabla */
+            DWORD *vt = (DWORD *)0x70db68, old;
+            if (!IsBadReadPtr(vt, 4) && *vt == 0x519c90) {
+                oAddItem = (PFN_ADDITEM)*vt;
+                VirtualProtect(vt, 4, PAGE_READWRITE, &old);
+                *vt = (DWORD)hkAddItem;
+                VirtualProtect(vt, 4, old, &old);
+                CreateThread(NULL, 0, key_thread, NULL, 0, NULL);
+            }
         }
         oCmp = (PFN_CMP)detour(0x46b720, (void *)hkCmp, 5, eC);
         oRead = (PFN_READ)detour(0x46b270, (void *)hkRead, 5, eR);
