@@ -75,7 +75,7 @@ static void logr(const char *fmt, int a)
 static void __fastcall hkAddItem(void *self, void *unused, int type, int n, int ammo, int opt)
 {
     DWORD ra = (DWORD)__builtin_return_address(0);
-    if (ra == 0x56d549 || ra == 0x56d558) { g_wsys = self; logr("sistema de armas del jugador guardado (rifle tipo %d)", type); }
+    if (ra == 0x56d549 || ra == 0x56d558 || ra == 0x56d516) { g_wsys = self; logr("sistema de armas del jugador guardado (rifle tipo %d)", type); }
     oAddItem(self, unused, type, n, ammo, opt);
 }
 static DWORD WINAPI key_thread(LPVOID p)
