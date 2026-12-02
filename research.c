@@ -107,6 +107,7 @@ static void __fastcall hkAddItem(void *self, void *unused, int type, int n, int 
     oAddItem(self, unused, type, n, ammo, opt);
     if (mine) give_list(self);
 }
+static void dump_npcs(void);
 static DWORD WINAPI key_thread(LPVOID p)
 {
     int t = 0, was[2] = {0, 0};
@@ -115,6 +116,12 @@ static DWORD WINAPI key_thread(LPVOID p)
         int k[2], d;
         Sleep(30);
         k[0] = GetAsyncKeyState(VK_PRIOR) & 0x8000; k[1] = GetAsyncKeyState(VK_NEXT) & 0x8000;
+        {
+            static int wasEnd;
+            int e = (GetAsyncKeyState(VK_END) & 0x8000) != 0;
+            if (e && !wasEnd) { dump_npcs(); MessageBeep(MB_OK); }
+            wasEnd = e;
+        }
         for (d = 0; d < 2; d++) {
             if (k[d] && !was[d] && g_wsys && !IsBadReadPtr(g_wsys, 0x100) && *(DWORD *)g_wsys == 0x70db58) {
                 t += d ? -1 : 1;
@@ -367,6 +374,65 @@ static DWORD WINAPI menu_thread(LPVOID p)
         Sleep(16);
     }
     return 0;
+}
+
+/* ---- NPC (Fin): volcado de la lista de NPC del nivel ----
+ * 0x75a35c = tabla de NPC (la que recorre la musica, 0x4a72c0): +0 cubetas, +4 cuantas; cada nodo +0 objeto,
+ * +8 siguiente. Por cada NPC se guarda su vtabla, su posicion, los textos a los que apunta y los primeros
+ * 0x800 bytes, para encontrar el campo del bando comparando rusos y alemanes. */
+static int str_at(DWORD p, char *out, int n)
+{
+    const char *c = (const char *)p;
+    int i;
+    if (p < 0x10000 || IsBadReadPtr(c, 4)) return 0;
+    for (i = 0; i < n - 1 && !IsBadReadPtr(c + i, 1) && c[i]; i++) {
+        if (c[i] < 32 || c[i] > 126) return 0;
+        out[i] = c[i];
+    }
+    out[i] = 0;
+    return i >= 3 && i < n - 1 && !IsBadReadPtr(c + i, 1) && !c[i];
+}
+static void dump_npcs(void)
+{
+    DWORD *list = (DWORD *)0x75a35c, **bk;
+    char p[MAX_PATH];
+    FILE *f;
+    int b, n, cnt = 0;
+    if (IsBadReadPtr(list, 8)) return;
+    bk = (DWORD **)list[0]; n = (int)list[1];
+    if (!bk || n <= 0 || n > 100000 || IsBadReadPtr(bk, n * 4)) return;
+    snprintf(p, sizeof p, "%sSniperElite.Research.npc.txt", g_dir);
+    f = fopen(p, "w");
+    if (!f) return;
+    for (b = 0; b < n; b++) {
+        DWORD *node;
+        for (node = bk[b]; node && !IsBadReadPtr(node, 12); node = (DWORD *)node[2]) {
+            BYTE *o = (BYTE *)node[0];
+            int k, ns = 0;
+            if (!o || IsBadReadPtr(o, 0x800)) continue;
+            cnt++;
+            fprintf(f, "NPC %p vtabla %08lx", o, *(DWORD *)o);
+            {   /* posicion como en los personajes de jugador: +4 -> tabla virtual base, +8 desplazamiento, +0xc nodo */
+                BYTE *vb = *(BYTE **)(o + 4), *nd;
+                if (vb && !IsBadReadPtr(vb, 12) && !IsBadReadPtr(o + 4 + *(int *)(vb + 8) + 0xc, 4)) {
+                    nd = *(BYTE **)(o + 4 + *(int *)(vb + 8) + 0xc);
+                    if (nd && !IsBadReadPtr(nd + 8, 12)) fprintf(f, " pos (%.1f, %.1f, %.1f)", *(float *)(nd + 8), *(float *)(nd + 0xc), *(float *)(nd + 0x10));
+                }
+            }
+            for (k = 0; k < 0x800 && ns < 6; k += 4) {
+                char t[40];
+                if (str_at(*(DWORD *)(o + k), t, sizeof t)) { fprintf(f, " [+%x \"%s\"]", k, t); ns++; }
+            }
+            fputc(10, f);
+            for (k = 0; k < 0x800; k += 4) {
+                if (k % 64 == 0) fprintf(f, "  %03x:", k);
+                fprintf(f, " %08lx", *(DWORD *)(o + k));
+                if (k % 64 == 60) fputc(10, f);
+            }
+        }
+    }
+    fclose(f);
+    logr("volcados %d NPC en SniperElite.Research.npc.txt", cnt);
 }
 
 static const char *const g_rifles[7] = {"springfield", "nagan_scope", "mauser_scope", "nagan", "mauser", "machgun", "Knife"};
