@@ -192,7 +192,7 @@ static MENTRY g_m5[] = {
 static MENTRY g_m6[] = {
     {"Hacer aliado al NPC mas cercano", 0, 0, -10}, {"Que el NPC mas cercano me siga", 0, 0, -11},
     {"Que el NPC mas cercano deje de seguirme", 0, 0, -12}, {"Hacer aliados a todos en 15 m", 0, 0, -13},
-    {"Guardar los NPC en el registro", 0, 0, -14}, {"Vestir al mas cercano como GR (nombre celeste)", 0, 0, -15}};
+    {"Guardar los NPC en el registro", 0, 0, -14}, {"Solo vestir al mas cercano como GR (nombre celeste)", 0, 0, -15}};
 static struct { const char *title; MENTRY *e; int n; } g_menus[] = {
     {"PRINCIPAL", g_m0, 10}, {"ARMAS", g_m1, 15}, {"MUNICION", g_m2, 7}, {"GRANADAS Y EXPLOSIVOS", g_m3, 7},
     {"CURACION Y EQUIPO", g_m4, 4}, {"OBJETOS RAROS", g_m5, 6}, {"ALIADOS (EXPERIMENTAL)", g_m6, 6}};
@@ -491,11 +491,19 @@ static BYTE *body_of(BYTE *ai)
     }
     return NULL;
 }
+/* el bando sale del tipo de soldado: 0x72620c[tipo] (0x5dd0b0) = 0 neutral (19 Mechanic), 1 resistencia GR
+ * (74-77, el piloto es el 75), 3 rusos/NKVD; 0x726014[tipo] = su nombre. Hacer aliado = vestirlo de GR (en la IA
+ * +0x178 y en el cuerpo +0xf4) y copiar la actitud del piloto (+0xec 1, +0x1f8 1). */
 static void make_ally(BYTE *o)
 {
-    char m[160];
-    snprintf(m, sizeof m, "aliado: NPC %p tipo %ld actitud %ld, +1f8 %ld -> actitud 1, +1f8 1", o, *(long *)(o + 0x178), *(long *)(o + 0xec), *(long *)(o + 0x1f8));
+    char m[200];
+    BYTE *bd = body_of(o);
+    snprintf(m, sizeof m, "aliado: NPC %p cuerpo %p tipo %ld (bando %ld) actitud %ld, +1f8 %ld -> tipo 75 (GR), actitud 1, +1f8 1",
+             o, bd, *(long *)(o + 0x178), *(long *)(o + 0x178) > 0 && *(long *)(o + 0x178) < 0x7f ? (long)((DWORD *)0x72620c)[*(long *)(o + 0x178)] : -1L,
+             *(long *)(o + 0xec), *(long *)(o + 0x1f8));
     logr(m, 0);
+    *(int *)(o + 0x178) = 75;
+    if (bd) *(int *)(bd + 0xf4) = 75;
     *(int *)(o + 0xec) = 1;
     *(int *)(o + 0x1f8) = 1;
 }

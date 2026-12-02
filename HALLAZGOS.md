@@ -19,6 +19,7 @@ Cuatro tablas de entidades por clase (+0 cubetas, +4 cuántas; nodo +0 objeto, +
 - IA: +0xec actitud (amigos 1, enemigos -1), +0x1f8 (civil 0, piloto 1, enemigos 2), +0x178 tipo de soldado, +0x2f0 a quién sigue (1000 = jugador 1, 999 = nadie; cambiarlo hace que te siga), +0x324 id de su cuerpo.
 - Cuerpo: +0xcc id, +0xf4 tipo de soldado. 0x5dd0d0(tipo) da el nombre (texto): 61-73 y 109-118 NKVD, 1/5/6/10/11/20/21/33-40 RUS, 3/4/23-32/41-48 GER, 74-77/120-122 GR (resistencia), 7/100-108 OSS Agent, 95-99 Sniper...
 - Extract the Pilot: 27 NKVD, 5 RUS, el piloto (tipo 75, GR) y un civil (19, Mechanic).
+- El bando sale del tipo de soldado: 0x72620c[tipo] (0x5dd0b0) = 0 neutral, 1 resistencia GR, 2 alemanes, 3 rusos/NKVD; 0x726014[tipo] = nombre interno. Cambiar el tipo a 75 (GR) en la IA y en el cuerpo pone el nombre "GR" en celeste al apuntar.
 - Cambiar solo +0x1f8 no cambia el bando (siguen atacando y salen en naranja); seguir (+0x2f0) sí funciona.
 
 ## Tabla de modelos (0x726448)
