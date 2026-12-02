@@ -13,11 +13,14 @@
  * inicial con el metodo +0x10 = 0x519c90(tipo 1..39, cantidad, municion, opcion) desde 0x56d4b0. Se guarda
  * el del jugador (llamada que vuelve a 0x56d549/0x56d558) y con Re Pag / Av Pag se le da el tipo siguiente /
  * anterior (1 unidad, municion llena); el numero queda en SniperElite.Research.log.
+ * Menu (Insert): ventana propia encima del juego para elegir objetos, cantidad y municion. Llama al mismo
+ * metodo desde su hilo, igual que las teclas.
  * Compilar (MinGW 32 bits): gcc -O2 -shared -s -o SniperElite.Research.asi research.c -static-libgcc
  */
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 
 static char g_dir[MAX_PATH];
 static FILE *g_out[16];
@@ -131,6 +134,98 @@ static DWORD WINAPI key_thread(LPVOID p)
     return 0;
 }
 
+/* ---- Menu de objetos (Insert) ---- */
+static HWND g_menu, g_list, g_qty, g_status;
+static int give_ok(void)
+{
+    return g_wsys && !IsBadReadPtr(g_wsys, 0x100) && *(DWORD *)g_wsys == 0x70db58;
+}
+static void give(int t, int n, const char *why)
+{
+    char m[128];
+    if (!give_ok()) { SetWindowTextA(g_status, "Aun no hay jugador: entra en una mision primero."); return; }
+    oAddItem(g_wsys, NULL, t, n, -1, 0);
+    snprintf(m, sizeof m, "%s: tipo %%d (%s) x%d", why, g_items[t], n);
+    logr(m, t);
+    snprintf(m, sizeof m, "Dado: %s x%d", g_items[t], n);
+    SetWindowTextA(g_status, m);
+}
+static LRESULT CALLBACK menu_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    if (msg == WM_COMMAND) {
+        int id = LOWORD(wp), n;
+        char v[16];
+        GetWindowTextA(g_qty, v, sizeof v);
+        n = atoi(v); if (n < 1) n = 1; if (n > 999) n = 999;
+        if (id == 10 || id == IDOK || (id == 3 && HIWORD(wp) == LBN_DBLCLK)) {   /* dar seleccionados */
+            int sel[40], k, c = (int)SendMessageA(g_list, LB_GETSELITEMS, 40, (LPARAM)sel);
+            if (c <= 0) SetWindowTextA(g_status, "Elige uno o varios objetos de la lista.");
+            for (k = 0; k < c; k++) give(sel[k] + 1, n, "menu");
+        } else if (id == 11) {   /* municion de todas las armas */
+            int t;
+            for (t = 1; t <= 6; t++) give(t, 200, "menu municion");
+            SetWindowTextA(g_status, "Dada municion de todas las armas (x200).");
+        } else if (id == 12) {   /* todo el arsenal */
+            static const int w[] = {7, 8, 9, 10, 11, 12, 15, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
+            int k;
+            for (k = 0; k < (int)(sizeof w / sizeof w[0]); k++) give(w[k], 1, "menu arsenal");
+            SetWindowTextA(g_status, "Dado todo el arsenal (una unidad de cada arma).");
+        } else if (id == 13) {   /* curacion */
+            give(13, 3, "menu"); give(14, 3, "menu");
+            SetWindowTextA(g_status, "Dados 3 botiquines y 3 vendas.");
+        }
+        return 0;
+    }
+    if (msg == WM_CLOSE) { ShowWindow(h, SW_HIDE); return 0; }
+    return DefWindowProcA(h, msg, wp, lp);
+}
+static DWORD WINAPI menu_thread(LPVOID p)
+{
+    WNDCLASSA wc;
+    MSG m;
+    HFONT f = (HFONT)GetStockObject(DEFAULT_GUI_FONT);
+    int i, was = 0;
+    (void)p;
+    memset(&wc, 0, sizeof wc);
+    wc.lpfnWndProc = menu_proc; wc.hInstance = GetModuleHandleA(NULL); wc.lpszClassName = "SEResearchMenu";
+    wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1); wc.hCursor = LoadCursor(NULL, IDC_ARROW);
+    RegisterClassA(&wc);
+    g_menu = CreateWindowExA(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, "SEResearchMenu", "Objetos (Insert para mostrar u ocultar)",
+                             WS_CAPTION | WS_SYSMENU, 40, 80, 330, 560, NULL, NULL, wc.hInstance, NULL);
+    g_list = CreateWindowExA(WS_EX_CLIENTEDGE, "LISTBOX", NULL, WS_CHILD | WS_VISIBLE | WS_VSCROLL | LBS_EXTENDEDSEL | LBS_NOTIFY,
+                             10, 10, 300, 330, g_menu, (HMENU)3, wc.hInstance, NULL);
+    for (i = 1; i <= 39; i++) {
+        char t[64];
+        snprintf(t, sizeof t, "%2d  %s", i, g_items[i]);
+        SendMessageA(g_list, LB_ADDSTRING, 0, (LPARAM)t);
+    }
+    CreateWindowA("STATIC", "Cantidad:", WS_CHILD | WS_VISIBLE, 10, 350, 60, 20, g_menu, NULL, wc.hInstance, NULL);
+    g_qty = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "1", WS_CHILD | WS_VISIBLE | ES_NUMBER, 75, 347, 60, 22, g_menu, (HMENU)2, wc.hInstance, NULL);
+    CreateWindowA("BUTTON", "Dar seleccionados", WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, 145, 346, 165, 24, g_menu, (HMENU)10, wc.hInstance, NULL);
+    CreateWindowA("BUTTON", "Municion de todas las armas", WS_CHILD | WS_VISIBLE, 10, 380, 300, 24, g_menu, (HMENU)11, wc.hInstance, NULL);
+    CreateWindowA("BUTTON", "Todo el arsenal", WS_CHILD | WS_VISIBLE, 10, 410, 300, 24, g_menu, (HMENU)12, wc.hInstance, NULL);
+    CreateWindowA("BUTTON", "Botiquines y vendas", WS_CHILD | WS_VISIBLE, 10, 440, 300, 24, g_menu, (HMENU)13, wc.hInstance, NULL);
+    g_status = CreateWindowA("STATIC", "Doble clic en un objeto para darlo. Ctrl/Mayus para elegir varios.", WS_CHILD | WS_VISIBLE,
+                             10, 472, 300, 44, g_menu, NULL, wc.hInstance, NULL);
+    {
+        HWND c = GetWindow(g_menu, GW_CHILD);
+        for (; c; c = GetWindow(c, GW_HWNDNEXT)) SendMessageA(c, WM_SETFONT, (WPARAM)f, TRUE);
+    }
+    for (;;) {
+        int k = GetAsyncKeyState(VK_INSERT) & 0x8000;
+        if (k && !was) {
+            if (IsWindowVisible(g_menu)) ShowWindow(g_menu, SW_HIDE);
+            else { ShowWindow(g_menu, SW_SHOW); SetForegroundWindow(g_menu); }
+        }
+        was = k;
+        while (PeekMessageA(&m, NULL, 0, 0, PM_REMOVE)) {
+            if (!IsDialogMessageA(g_menu, &m)) { TranslateMessage(&m); DispatchMessageA(&m); }
+        }
+        Sleep(20);
+    }
+    return 0;
+}
+
 static const char *const g_rifles[7] = {"springfield", "nagan_scope", "mauser_scope", "nagan", "mauser", "machgun", "Knife"};
 static void swap_rifles(const char *ini)
 {
@@ -202,6 +297,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
                 *vt = (DWORD)hkAddItem;
                 VirtualProtect(vt, 4, old, &old);
                 CreateThread(NULL, 0, key_thread, NULL, 0, NULL);
+                CreateThread(NULL, 0, menu_thread, NULL, 0, NULL);
             }
         }
         oCmp = (PFN_CMP)detour(0x46b720, (void *)hkCmp, 5, eC);
