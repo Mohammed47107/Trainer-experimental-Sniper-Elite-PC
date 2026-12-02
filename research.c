@@ -5,7 +5,8 @@
  *   0x46b720(i): prepara el descompresor del archivo abierto en la ranura i
  *   0x46b270(i, destino, n): lee n bytes de la ranura i (descomprimidos si el archivo lo esta)
  * Modelos de rifle: la tabla 0x726448 da el nombre del modelo de cada tipo de arma (0 springfield = G43,
- * 1 nagan_scope = Mosin, 2 mauser_scope = SVT, 3 nagan y 4 mauser = solo NPC). [Rifles] del ini cambia a que
+ * 1 nagan_scope = Mosin, 2 mauser_scope = SVT, 3 nagan y 4 mauser = solo NPC; 6 Knife = el cuchillo
+ * descartado, con modelo y animaciones en level01a y level08a). [Rifles] del ini cambia a que
  * modelo apunta cada tipo (para todos los que lo lleven). El modelo tiene que estar en el nivel: mauser
  * esta en U-Bahn (level04a); en otros niveles puede no verse o colgar el juego.
  * Objetos: el sistema de armas del jugador (vtabla 0x70db58, objeto en personaje+0x1e8) recibe su equipo
@@ -101,19 +102,19 @@ static DWORD WINAPI key_thread(LPVOID p)
     return 0;
 }
 
-static const char *const g_rifles[5] = {"springfield", "nagan_scope", "mauser_scope", "nagan", "mauser"};
+static const char *const g_rifles[7] = {"springfield", "nagan_scope", "mauser_scope", "nagan", "mauser", "machgun", "Knife"};
 static void swap_rifles(const char *ini)
 {
     static const char *const key[3] = {"G43", "Mosin", "SVT"};
-    DWORD *tab = (DWORD *)0x726448, orig[5], old;
+    DWORD *tab = (DWORD *)0x726448, orig[7], old;
     int k, j;
-    if (IsBadReadPtr(tab, 20)) return;
+    if (IsBadReadPtr(tab, 28)) return;
     memcpy(orig, tab, sizeof orig);
-    for (k = 0; k < 5; k++) if (IsBadReadPtr((void *)orig[k], 4) || strcmp((const char *)orig[k], g_rifles[k])) return;   /* exe distinto */
+    for (k = 0; k < 7; k++) if (IsBadReadPtr((void *)orig[k], 4) || strcmp((const char *)orig[k], g_rifles[k])) return;   /* exe distinto */
     for (k = 0; k < 3; k++) {
         char v[32];
         GetPrivateProfileStringA("Rifles", key[k], g_rifles[k], v, sizeof v, ini);
-        for (j = 0; j < 5; j++) if (!_stricmp(v, g_rifles[j]) && j != k) {
+        for (j = 0; j < 7; j++) if (!_stricmp(v, g_rifles[j]) && j != k) {
             VirtualProtect(&tab[k], 4, PAGE_READWRITE, &old);
             tab[k] = orig[j];
             VirtualProtect(&tab[k], 4, old, &old);
