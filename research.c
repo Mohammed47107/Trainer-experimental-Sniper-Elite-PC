@@ -100,6 +100,23 @@ static void give_list(void *ws)
         logr(m, g_give[i]);
     }
 }
+/* metodo +0x14 (quitar: 0x518790(tipo, cantidad, modo)): se registra cada llamada del juego para copiar como suelta
+ * un arma (p. ej. al tirar la ametralladora) */
+typedef void (__fastcall *PFN_REMITEM)(void *, void *, int, int, int);
+static PFN_REMITEM oRemItem;
+static void __fastcall hkRemItem(void *self, void *unused, int type, int n, int mode)
+{
+    char m[200];
+    int k, sl[4];
+    for (k = 0; k < 4; k++) sl[k] = ((int (__thiscall *)(void *, int))0x513f90)((BYTE *)self + 0x5c, k);
+    snprintf(m, sizeof m, "quitar (juego): tipo %%d x%d modo %d, desde %08lx; manos antes %d %d %d %d", n, mode,
+             (DWORD)__builtin_return_address(0), sl[0], sl[1], sl[2], sl[3]);
+    logr(m, type);
+    oRemItem(self, unused, type, n, mode);
+    for (k = 0; k < 4; k++) sl[k] = ((int (__thiscall *)(void *, int))0x513f90)((BYTE *)self + 0x5c, k);
+    snprintf(m, sizeof m, "  manos despues %%d %d %d %d", sl[1], sl[2], sl[3]);
+    logr(m, sl[0]);
+}
 static void __fastcall hkAddItem(void *self, void *unused, int type, int n, int ammo, int opt)
 {
     DWORD ra = (DWORD)__builtin_return_address(0);
@@ -211,7 +228,7 @@ static void drop_held(int mode)
     for (k = 0; k < 4; k++) sl[k] = ((int (__thiscall *)(void *, int))0x513f90)((BYTE *)g_wsys + 0x5c, k);
     snprintf(m0, sizeof m0, "manos: ranuras %%d %d %d %d", sl[1], sl[2], sl[3]);
     logr(m0, sl[0]);
-    t = ((int (__thiscall *)(void *))0x517ff0)(g_wsys);
+    t = sl[0];   /* hueco 0 = el arma en la mano (los 2 y 3 son las guardadas) */
     if (t < 1 || t > 39) { snprintf(g_msg, sizeof g_msg, "No tienes nada en las manos"); return; }
     n = ((int (__thiscall *)(void *, int))0x5182f0)(g_wsys, t);
     if (n < 1) n = 1;
@@ -575,11 +592,13 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
         }
         {   /* metodo +0x10 del sistema de armas: se cambia la entrada de la vtabla */
             DWORD *vt = (DWORD *)0x70db68, old;
-            if (!IsBadReadPtr(vt, 4) && *vt == 0x519c90) {
-                oAddItem = (PFN_ADDITEM)*vt;
-                VirtualProtect(vt, 4, PAGE_READWRITE, &old);
-                *vt = (DWORD)hkAddItem;
-                VirtualProtect(vt, 4, old, &old);
+            if (!IsBadReadPtr(vt, 8) && vt[0] == 0x519c90 && vt[1] == 0x518790) {
+                oAddItem = (PFN_ADDITEM)vt[0];
+                oRemItem = (PFN_REMITEM)vt[1];
+                VirtualProtect(vt, 8, PAGE_READWRITE, &old);
+                vt[0] = (DWORD)hkAddItem;
+                vt[1] = (DWORD)hkRemItem;
+                VirtualProtect(vt, 8, old, &old);
                 CreateThread(NULL, 0, key_thread, NULL, 0, NULL);
                 CreateThread(NULL, 0, menu_thread, NULL, 0, NULL);
             }
