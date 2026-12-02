@@ -142,7 +142,8 @@ typedef struct { const char *label; int type, qty, sub; } MENTRY;   /* sub: >0 s
 static MENTRY g_m0[] = {
     {"Armas", 0, 0, 1}, {"Municion", 0, 0, 2}, {"Granadas y explosivos", 0, 0, 3},
     {"Curacion y equipo", 0, 0, 4}, {"Objetos raros", 0, 0, 5},
-    {"Todo el arsenal", 0, 0, -1}, {"Municion llena", 0, 0, -2}};
+    {"Todo el arsenal", 0, 0, -1}, {"Municion llena", 0, 0, -2},
+    {"Quitar el arma de las manos", 0, 0, -3}, {"Soltar el arma al suelo", 0, 0, -4}};
 static MENTRY g_m1[] = {
     {"G43 (francotirador)", 19, 1, 0}, {"M91 / Mosin (francotirador)", 20, 1, 0}, {"SVT (francotirador)", 21, 1, 0},
     {"M91 / Mosin sin mira", 31, 1, 0}, {"98K / Kar98k sin mira", 32, 1, 0}, {"Luger", 22, 1, 0}, {"P-38", 23, 1, 0},
@@ -161,7 +162,7 @@ static MENTRY g_m5[] = {
     {"Cubo", 33, 1, 0}, {"Panzerfaust usado", 34, 1, 0}, {"Caja de comida", 35, 1, 0}, {"Estaca", 36, 1, 0},
     {"Chapa de identificacion", 38, 1, 0}, {"Desconocido", 39, 1, 0}};
 static struct { const char *title; MENTRY *e; int n; } g_menus[] = {
-    {"PRINCIPAL", g_m0, 7}, {"ARMAS", g_m1, 15}, {"MUNICION", g_m2, 7}, {"GRANADAS Y EXPLOSIVOS", g_m3, 7},
+    {"PRINCIPAL", g_m0, 9}, {"ARMAS", g_m1, 15}, {"MUNICION", g_m2, 7}, {"GRANADAS Y EXPLOSIVOS", g_m3, 7},
     {"CURACION Y EQUIPO", g_m4, 4}, {"OBJETOS RAROS", g_m5, 6}};
 static int g_cur, g_sel[6], g_back[8], g_depth;
 static char g_msg[96] = "Flechas mover - Enter elegir - Retroceso volver";
@@ -183,6 +184,28 @@ static void give(int t, int n, const char *why)
     logr(m, t);
     snprintf(g_msg, sizeof g_msg, "Dado: %s x%d", g_items[t], n);
 }
+/* arma en las manos: sistema de armas + 0x5c = manos; 0x517ff0 devuelve el objeto de la mano (ranura 3 o 2),
+ * tipo en +0xc. 0x5182f0(tipo) = cuantos hay. Metodo +0x14 = 0x518790(tipo, cantidad, modo): modo 1 lo quita
+ * del inventario, modo 0 lo suelta al suelo (lo deja el objeto de la mano). */
+static void drop_held(int mode)
+{
+    BYTE *obj;
+    int t, n;
+    if (!give_ok()) { snprintf(g_msg, sizeof g_msg, "Aun no hay jugador: entra en una mision"); return; }
+    obj = ((BYTE *(__thiscall *)(void *))0x517ff0)(g_wsys);
+    if (!obj || IsBadReadPtr(obj, 0x10)) { snprintf(g_msg, sizeof g_msg, "No tienes nada en las manos"); return; }
+    t = *(int *)(obj + 0xc);
+    if (t < 1 || t > 39) { snprintf(g_msg, sizeof g_msg, "Objeto en las manos desconocido (%d)", t); return; }
+    n = ((int (__thiscall *)(void *, int))0x5182f0)(g_wsys, t);
+    if (n < 1) n = 1;
+    ((void (__thiscall *)(void *, int, int, int))(*(DWORD **)g_wsys)[5])(g_wsys, t, mode ? n : 1, mode);
+    {
+        char m[128];
+        snprintf(m, sizeof m, "%s: tipo %%d (%s) x%d", mode ? "quitado" : "soltado", g_items[t], mode ? n : 1);
+        logr(m, t);
+    }
+    snprintf(g_msg, sizeof g_msg, "%s: %s", mode ? "Quitado" : "Soltado", g_items[t]);
+}
 static void menu_select(void)
 {
     MENTRY *e = &g_menus[g_cur].e[g_sel[g_cur]];
@@ -196,7 +219,9 @@ static void menu_select(void)
         int t;
         for (t = 1; t <= 6; t++) give(t, 200, "menu municion");
         if (give_ok()) snprintf(g_msg, sizeof g_msg, "Municion llena (200 de cada tipo)");
-    } else give(e->type, e->qty, "menu");
+    } else if (e->sub == -3) drop_held(1);
+    else if (e->sub == -4) drop_held(0);
+    else give(e->type, e->qty, "menu");
 }
 static void fill(HDC dc, int x, int y, int w, int h, COLORREF c)
 {

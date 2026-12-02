@@ -5,11 +5,14 @@ Herramienta local: `SniperElite.Research.asi` (research.c). No se distribuye.
 ## Cómo se prueba
 - **Re Pág / Av Pág:** dan al jugador el objeto de inventario siguiente/anterior (tipos 1-39), con el método +0x10 (0x519c90) del sistema de armas (vtabla 0x70db58, personaje+0x1e8). El número queda en `scripts\SniperElite.Research.log`.
 - **`[Rifles]` del ini:** cambian el modelo que se ve en cada rifle del jugador (tabla de modelos 0x726448).
-- **Menú tipo trainer (Insert):** capa dibujada encima de la ventana del juego (no le quita el foco), con categorías: armas, munición, granadas y explosivos, curación y equipo, objetos raros, todo el arsenal y munición llena. Flechas o teclado numérico: arriba/abajo moverse, Enter/5 elegir, Retroceso/0 volver, izquierda/derecha cantidad.
+- **Menú tipo trainer (Insert):** capa dibujada encima de la ventana del juego (no le quita el foco), con categorías: armas, munición, granadas y explosivos, curación y equipo, objetos raros, todo el arsenal, munición llena, quitar el arma de las manos y soltarla al suelo. Flechas o teclado numérico: arriba/abajo moverse, Enter/5 elegir, Retroceso/0 volver, izquierda/derecha cantidad.
 - **`[Volcado]`:** guarda cada nivel descomprimido (AsuraCmp) en `scripts\research\`.
 
 ## Tipos de objeto del inventario (1-39)
 El nombre de cada tipo es el texto 830 + 2 * tipo de English.asr. 1 munición de pistola, 2 de rifle, 3 de PPSh-41, 4 de MP-40, 5 de MG-42, 6 de DP-28, 7 proyectil de tanque, 8 Panzerfaust (PF-60), 9 granada de palo, 10 de fragmentación, 11 de humo, 12 cuchillo, 13 botiquín, 14 venda, 15 TNT, 16 casco, 17 prismáticos, 18 piedra, 19 G43, 20 M91 (Mosin con mira), 21 SVT, 22 Luger, 23 P-38, 24 PPSh-41, 25 MP-40, 26 MG-42, 27 DP-28, 28 bomba de tiempo, 29 Panzerschreck, 30 granada trampa, 31 M91 sin mira, 32 98K (Kar98k sin mira), 33 cubo, 34 Panzerfaust usado, 35 caja de comida, 36 estaca, 37 cohete de Panzerschreck, 38 chapa, 39 desconocido. `[Objetos] Dar=` del ini los da al empezar cada misión.
+
+## Arma en las manos
+Sistema de armas + 0x5c = manos (4 ranuras, 0x513f90); 0x517ff0 devuelve el objeto de la mano (ranura 3, si no la 2), con su tipo en +0xc. 0x5182f0(tipo) = cuántos hay en el inventario. Método +0x14 = 0x518790(tipo, cantidad, modo): modo 1 o 2 lo quita del inventario; modo 0 se lo pide al objeto de la mano (soltarlo).
 
 ## Tabla de modelos (0x726448)
 0 springfield (G43), 1 nagan_scope (Mosin), 2 mauser_scope (SVT), 3 nagan (Mosin sin mira, solo NPC), 4 mauser (Kar98k sin mira, solo NPC), 5 machgun, 6 Knife, 7 P38, 8 luger, 9 MG42, 10 MP40, 11 dp28, 12 Panzerfaust, 13 panzerschreck, 14 Pineapple, 15 stickgrenade, 16 smokegrenade...
