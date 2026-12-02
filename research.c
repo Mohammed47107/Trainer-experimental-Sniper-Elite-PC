@@ -16,7 +16,7 @@
 
 static char g_dir[MAX_PATH];
 static FILE *g_out[16];
-static int g_n;
+static int g_n, g_dump;
 
 static void *detour(DWORD addr, void *hook, int len, const BYTE *expect)
 {
@@ -42,7 +42,7 @@ static PFN_READ oRead;
 
 static void *__cdecl hkCmp(int i)
 {
-    if (i >= 0 && i < 16) {
+    if (g_dump && i >= 0 && i < 16) {
         char p[MAX_PATH];
         if (g_out[i]) fclose(g_out[i]);
         snprintf(p, sizeof p, "%sresearch%c%03d.bin", g_dir, 92, g_n++);
@@ -84,6 +84,7 @@ static void write_ini(const char *ini)
                "; Modelo que se ve en cada rifle del jugador (y de los NPC que lo lleven):\n"
                "; springfield, nagan_scope, mauser_scope, nagan (Mosin sin mira), mauser (Kar98k sin mira).\n"
                "; El modelo tiene que estar cargado en el nivel (mauser: U-Bahn); si no, puede no verse o colgarse.\n\n"
+               "[Volcado]\nActivado=0   ; 1 = guardar cada nivel descomprimido en scripts\\research (unos 80 MB por nivel)\n\n"
                "[Rifles]\nG43=springfield\nMosin=nagan_scope\nSVT=mauser_scope\n");
     fclose(f);
 }
@@ -107,6 +108,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
             snprintf(ini, sizeof ini, "%sSniperElite.Research.ini", g_dir);
             if (GetFileAttributesA(ini) == INVALID_FILE_ATTRIBUTES) write_ini(ini);
             swap_rifles(ini);
+            g_dump = GetPrivateProfileIntA("Volcado", "Activado", 0, ini);
         }
         oCmp = (PFN_CMP)detour(0x46b720, (void *)hkCmp, 5, eC);
         oRead = (PFN_READ)detour(0x46b270, (void *)hkRead, 5, eR);
