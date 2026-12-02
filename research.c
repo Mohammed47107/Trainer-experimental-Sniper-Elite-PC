@@ -20,6 +20,7 @@
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
+#include <math.h>
 #include <stdlib.h>
 
 static char g_dir[MAX_PATH];
@@ -141,6 +142,8 @@ static DWORD WINAPI key_thread(LPVOID p)
     return 0;
 }
 
+static void ally_action(int what);
+static void dump_npcs(void);
 /* ---- Menu tipo trainer (Insert) ----
  * Capa transparente encima de la ventana del juego (no le quita el foco). Flechas o teclado numerico:
  * arriba/abajo (8/2) moverse, Enter (5) elegir, Retroceso (0) volver, izquierda/derecha (4/6) cantidad.
@@ -150,7 +153,8 @@ static MENTRY g_m0[] = {
     {"Armas", 0, 0, 1}, {"Municion", 0, 0, 2}, {"Granadas y explosivos", 0, 0, 3},
     {"Curacion y equipo", 0, 0, 4}, {"Objetos raros", 0, 0, 5},
     {"Todo el arsenal", 0, 0, -1}, {"Municion llena", 0, 0, -2},
-    {"Quitar el arma de las manos", 0, 0, -3}, {"Soltar el arma al suelo", 0, 0, -4}};
+    {"Quitar el arma de las manos", 0, 0, -3}, {"Soltar el arma al suelo", 0, 0, -4},
+    {"Aliados (experimental)", 0, 0, 6}};
 static MENTRY g_m1[] = {
     {"G43 (francotirador)", 19, 1, 0}, {"M91 / Mosin (francotirador)", 20, 1, 0}, {"SVT (francotirador)", 21, 1, 0},
     {"M91 / Mosin sin mira", 31, 1, 0}, {"98K / Kar98k sin mira", 32, 1, 0}, {"Luger", 22, 1, 0}, {"P-38", 23, 1, 0},
@@ -168,10 +172,14 @@ static MENTRY g_m4[] = {
 static MENTRY g_m5[] = {
     {"Cubo", 33, 1, 0}, {"Panzerfaust usado", 34, 1, 0}, {"Caja de comida", 35, 1, 0}, {"Estaca", 36, 1, 0},
     {"Chapa de identificacion", 38, 1, 0}, {"Desconocido", 39, 1, 0}};
+static MENTRY g_m6[] = {
+    {"Hacer aliado al NPC mas cercano", 0, 0, -10}, {"Que el NPC mas cercano me siga", 0, 0, -11},
+    {"Que el NPC mas cercano deje de seguirme", 0, 0, -12}, {"Hacer aliados a todos en 15 m", 0, 0, -13},
+    {"Guardar los NPC en el registro", 0, 0, -14}};
 static struct { const char *title; MENTRY *e; int n; } g_menus[] = {
-    {"PRINCIPAL", g_m0, 9}, {"ARMAS", g_m1, 15}, {"MUNICION", g_m2, 7}, {"GRANADAS Y EXPLOSIVOS", g_m3, 7},
-    {"CURACION Y EQUIPO", g_m4, 4}, {"OBJETOS RAROS", g_m5, 6}};
-static int g_cur, g_sel[6], g_back[8], g_depth;
+    {"PRINCIPAL", g_m0, 10}, {"ARMAS", g_m1, 15}, {"MUNICION", g_m2, 7}, {"GRANADAS Y EXPLOSIVOS", g_m3, 7},
+    {"CURACION Y EQUIPO", g_m4, 4}, {"OBJETOS RAROS", g_m5, 6}, {"ALIADOS (EXPERIMENTAL)", g_m6, 5}};
+static int g_cur, g_sel[7], g_back[8], g_depth;
 static char g_msg[96] = "Flechas mover - Enter elegir - Retroceso volver";
 static HWND g_ov, g_game;
 #define MW 380
@@ -230,6 +238,7 @@ static void menu_select(void)
         if (give_ok()) snprintf(g_msg, sizeof g_msg, "Municion llena (200 de cada tipo)");
     } else if (e->sub == -3) drop_held(1);
     else if (e->sub == -4) drop_held(0);
+    else if (e->sub <= -10) ally_action(-10 - e->sub);
     else give(e->type, e->qty, "menu");
 }
 static void fill(HDC dc, int x, int y, int w, int h, COLORREF c)
@@ -433,6 +442,65 @@ static void dump_npcs(void)
     }
     fclose(f);
     logr("volcados %d NPC en SniperElite.Research.npc.txt", cnt);
+}
+
+/* ---- Aliados (experimental) ----
+ * Comparando al piloto de Extract the Pilot (aliado, siguiendo al jugador) con los demas NPC (clase 0x714b98):
+ * +0x1f8 = bando (piloto y el civil 0, los NKVD 2) y +0x2f0 = a quien sigue (1000 = jugador 1, 999 = nadie). */
+static int ent_pos(BYTE *o, float *p)
+{
+    BYTE *vb, *nd;
+    if (!o || IsBadReadPtr(o, 8)) return 0;
+    vb = *(BYTE **)(o + 4);
+    if (!vb || IsBadReadPtr(vb, 12) || IsBadReadPtr(o + 4 + *(int *)(vb + 8) + 0xc, 4)) return 0;
+    nd = *(BYTE **)(o + 4 + *(int *)(vb + 8) + 0xc);
+    if (!nd || IsBadReadPtr(nd + 8, 12)) return 0;
+    memcpy(p, nd + 8, 12);
+    return 1;
+}
+static int player_pos(float *p)
+{
+    /* el sistema de armas guarda en +4 el id de su dueno (0x51b9b0); 0x464d00 lo busca en la lista de entidades */
+    BYTE *pl;
+    if (!give_ok()) return 0;
+    pl = ((BYTE *(__thiscall *)(void *, DWORD, int))0x464d00)((void *)0x75a4e4, ((DWORD *)g_wsys)[1], 1);
+    return ent_pos(pl, p);
+}
+static void ally_action(int what)
+{
+    DWORD *list = (DWORD *)0x75a35c, **bk;
+    float me[3], best = 1e9f;
+    BYTE *nr = NULL;
+    int b, n, cnt = 0;
+    char m[160];
+    if (what == 4) { dump_npcs(); snprintf(g_msg, sizeof g_msg, "NPC guardados en SniperElite.Research.npc.txt"); return; }
+    if (!player_pos(me)) { snprintf(g_msg, sizeof g_msg, "Aun no hay jugador: entra en una mision"); return; }
+    if (IsBadReadPtr(list, 8)) return;
+    bk = (DWORD **)list[0]; n = (int)list[1];
+    if (!bk || n <= 0 || n > 100000 || IsBadReadPtr(bk, n * 4)) return;
+    for (b = 0; b < n; b++) {
+        DWORD *node;
+        for (node = bk[b]; node && !IsBadReadPtr(node, 12); node = (DWORD *)node[2]) {
+            BYTE *o = (BYTE *)node[0];
+            float p[3], d;
+            if (!o || IsBadReadPtr(o, 0x300) || *(DWORD *)o != 0x714b98 || !ent_pos(o, p)) continue;
+            d = (p[0] - me[0]) * (p[0] - me[0]) + (p[1] - me[1]) * (p[1] - me[1]) + (p[2] - me[2]) * (p[2] - me[2]);
+            if (what == 3) {
+                if (d < 15.f * 15.f) {
+                    snprintf(m, sizeof m, "aliado (15 m): NPC %p bando %%d -> 0", o);
+                    logr(m, *(int *)(o + 0x1f8));
+                    *(int *)(o + 0x1f8) = 0; cnt++;
+                }
+            } else if (d < best) { best = d; nr = o; }
+        }
+    }
+    if (what == 3) { snprintf(g_msg, sizeof g_msg, "%d NPC hechos aliados (a menos de 15 m)", cnt); return; }
+    if (!nr) { snprintf(g_msg, sizeof g_msg, "No hay NPC cerca"); return; }
+    snprintf(m, sizeof m, "NPC %p a %.1f m: bando %%d, sigue a %ld, +2f8 %ld", nr, sqrtf(best), *(long *)(nr + 0x2f0), *(long *)(nr + 0x2f8));
+    logr(m, *(int *)(nr + 0x1f8));
+    if (what == 0) { *(int *)(nr + 0x1f8) = 0; snprintf(g_msg, sizeof g_msg, "NPC a %.0f m: ahora aliado", sqrtf(best)); }
+    else if (what == 1) { *(DWORD *)(nr + 0x2f0) = 0x3e8; snprintf(g_msg, sizeof g_msg, "NPC a %.0f m: te sigue", sqrtf(best)); }
+    else if (what == 2) { *(DWORD *)(nr + 0x2f0) = 0x3e7; snprintf(g_msg, sizeof g_msg, "NPC a %.0f m: deja de seguirte", sqrtf(best)); }
 }
 
 static const char *const g_rifles[7] = {"springfield", "nagan_scope", "mauser_scope", "nagan", "mauser", "machgun", "Knife"};

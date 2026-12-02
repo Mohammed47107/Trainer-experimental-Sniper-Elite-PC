@@ -14,6 +14,9 @@ El nombre de cada tipo es el texto 830 + 2 * tipo de English.asr. 1 munición de
 ## Arma en las manos
 Sistema de armas + 0x5c = manos (4 ranuras; 0x513f90(ranura) devuelve el tipo del objeto de esa ranura, que está en manos+4+ranura*4 con el tipo en +0xc); 0x517ff0 devuelve el tipo de la ranura 3, si no la 2 (el arma en la mano). 0x5182f0(tipo) = cuántos hay en el inventario. Método +0x14 = 0x518790(tipo, cantidad, modo): modo 1 o 2 lo quita del inventario; modo 0 se lo pide al objeto de la mano (soltarlo).
 
+## NPC
+Lista de NPC del nivel: 0x75a35c (+0 cubetas, +4 cuántas; nodo +0 objeto, +8 siguiente). Clase 0x714b98. Comparando a los 34 NPC de Extract the Pilot (32 NKVD, un civil y el piloto, que seguía al jugador): +0x1f8 = bando (NKVD 2; piloto y civil 0) y +0x2f0 = a quién sigue (piloto 1000 = jugador 1; el resto 999 = nadie). Posición como en los personajes de jugador (+4 → base virtual, +8 desplazamiento, +0xc nodo, +8 posición). Dueño del sistema de armas: id en +4, entidad con 0x464d00 en 0x75a4e4.
+
 ## Tabla de modelos (0x726448)
 0 springfield (G43), 1 nagan_scope (Mosin), 2 mauser_scope (SVT), 3 nagan (Mosin sin mira, solo NPC), 4 mauser (Kar98k sin mira, solo NPC), 5 machgun, 6 Knife, 7 P38, 8 luger, 9 MG42, 10 MP40, 11 dp28, 12 Panzerfaust, 13 panzerschreck, 14 Pineapple, 15 stickgrenade, 16 smokegrenade...
 
