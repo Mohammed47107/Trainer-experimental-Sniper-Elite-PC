@@ -7,6 +7,9 @@ Herramienta local: `SniperElite.Research.asi` (research.c). No se distribuye.
 - **`[Rifles]` del ini:** cambian el modelo que se ve en cada rifle del jugador (tabla de modelos 0x726448).
 - **`[Volcado]`:** guarda cada nivel descomprimido (AsuraCmp) en `scripts\research\`.
 
+## Tipos de objeto del inventario (1-39)
+El nombre de cada tipo es el texto 830 + 2 * tipo de English.asr. 1 munición de pistola, 2 de rifle, 3 de PPSh-41, 4 de MP-40, 5 de MG-42, 6 de DP-28, 7 proyectil de tanque, 8 Panzerfaust (PF-60), 9 granada de palo, 10 de fragmentación, 11 de humo, 12 cuchillo, 13 botiquín, 14 venda, 15 TNT, 16 casco, 17 prismáticos, 18 piedra, 19 G43, 20 M91 (Mosin con mira), 21 SVT, 22 Luger, 23 P-38, 24 PPSh-41, 25 MP-40, 26 MG-42, 27 DP-28, 28 bomba de tiempo, 29 Panzerschreck, 30 granada trampa, 31 M91 sin mira, 32 98K (Kar98k sin mira), 33 cubo, 34 Panzerfaust usado, 35 caja de comida, 36 estaca, 37 cohete de Panzerschreck, 38 chapa, 39 desconocido. `[Objetos] Dar=` del ini los da al empezar cada misión.
+
 ## Tabla de modelos (0x726448)
 0 springfield (G43), 1 nagan_scope (Mosin), 2 mauser_scope (SVT), 3 nagan (Mosin sin mira, solo NPC), 4 mauser (Kar98k sin mira, solo NPC), 5 machgun, 6 Knife, 7 P38, 8 luger, 9 MG42, 10 MP40, 11 dp28, 12 Panzerfaust, 13 panzerschreck, 14 Pineapple, 15 stickgrenade, 16 smokegrenade...
 

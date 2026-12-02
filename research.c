@@ -65,6 +65,14 @@ static int __cdecl hkRead(int i, void *dst, int n)
 typedef void (__fastcall *PFN_ADDITEM)(void *, void *, int, int, int, int);
 static PFN_ADDITEM oAddItem;
 static void *volatile g_wsys;
+/* nombre de cada tipo de objeto: texto 830 + 2 * tipo de English.asr (el que muestra el HUD) */
+static const char *const g_items[40] = {"(nada)", "municion de pistola", "municion de rifle", "municion de PPSh-41",
+    "municion de MP-40", "municion de MG-42", "municion de DP-28", "proyectil de tanque", "Panzerfaust (PF-60)",
+    "granada de palo", "granada de fragmentacion", "granada de humo", "cuchillo", "botiquin", "venda", "TNT", "casco",
+    "prismaticos", "piedra", "G43 (fusil de francotirador)", "M91 / Mosin (fusil de francotirador)",
+    "SVT (fusil de francotirador)", "Luger", "P-38", "PPSh-41", "MP-40", "MG-42", "DP-28", "bomba de tiempo",
+    "Panzerschreck", "granada trampa", "M91 / Mosin sin mira", "98K / Kar98k sin mira", "cubo", "Panzerfaust usado",
+    "caja de comida", "estaca", "cohete de Panzerschreck", "chapa de identificacion", "desconocido"};
 static void logr(const char *fmt, int a)
 {
     char p[MAX_PATH]; FILE *f;
@@ -73,11 +81,28 @@ static void logr(const char *fmt, int a)
     if (!f) return;
     fprintf(f, fmt, a); fputc(10, f); fclose(f);
 }
+/* [Objetos] Dar=12,8,32 : tipos que se dan al jugador al empezar cada mision (junto con su equipo) */
+static int g_give[40], g_giveN;
+static void give_list(void *ws)
+{
+    static void *done;
+    int i;
+    if (ws == done) return;
+    done = ws;
+    for (i = 0; i < g_giveN; i++) {
+        char m[96];
+        oAddItem(ws, NULL, g_give[i], 1, -1, 0);
+        snprintf(m, sizeof m, "dado al empezar: tipo %%d (%s)", g_items[g_give[i]]);
+        logr(m, g_give[i]);
+    }
+}
 static void __fastcall hkAddItem(void *self, void *unused, int type, int n, int ammo, int opt)
 {
     DWORD ra = (DWORD)__builtin_return_address(0);
-    if (ra == 0x56d549 || ra == 0x56d558 || ra == 0x56d516) { g_wsys = self; logr("sistema de armas del jugador guardado (rifle tipo %d)", type); }
+    int mine = ra == 0x56d549 || ra == 0x56d558 || ra == 0x56d516;
+    if (mine) { g_wsys = self; logr("sistema de armas del jugador guardado (rifle tipo %d)", type); }
     oAddItem(self, unused, type, n, ammo, opt);
+    if (mine) give_list(self);
 }
 static DWORD WINAPI key_thread(LPVOID p)
 {
@@ -92,7 +117,11 @@ static DWORD WINAPI key_thread(LPVOID p)
                 t += d ? -1 : 1;
                 if (t < 1) t = 39;
                 if (t > 39) t = 1;
-                logr("dado al jugador: tipo %d", t);
+                {
+                    char m[96];
+                    snprintf(m, sizeof m, "dado al jugador: tipo %%d (%s)", g_items[t]);
+                    logr(m, t);
+                }
                 oAddItem(g_wsys, NULL, t, 1, -1, 0);
                 MessageBeep(MB_OK);
             }
@@ -154,6 +183,16 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
             if (GetFileAttributesA(ini) == INVALID_FILE_ATTRIBUTES) write_ini(ini);
             swap_rifles(ini);
             g_dump = GetPrivateProfileIntA("Volcado", "Activado", 0, ini);
+            {
+                char v[256], *q = v;
+                GetPrivateProfileStringA("Objetos", "Dar", "", v, sizeof v, ini);
+                while (*q && *q != ';' && g_giveN < 40) {
+                    char *e; long t = strtol(q, &e, 10);
+                    if (e == q) { q++; continue; }
+                    if (t >= 1 && t <= 39) g_give[g_giveN++] = (int)t;
+                    q = e;
+                }
+            }
         }
         {   /* metodo +0x10 del sistema de armas: se cambia la entrada de la vtabla */
             DWORD *vt = (DWORD *)0x70db68, old;
