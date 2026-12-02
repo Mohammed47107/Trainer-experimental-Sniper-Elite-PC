@@ -5,6 +5,7 @@ Herramienta local: `SniperElite.Research.asi` (research.c). No se distribuye.
 ## Cómo se prueba
 - **Re Pág / Av Pág:** dan al jugador el objeto de inventario siguiente/anterior (tipos 1-39), con el método +0x10 (0x519c90) del sistema de armas (vtabla 0x70db58, personaje+0x1e8). El número queda en `scripts\SniperElite.Research.log`.
 - **`[Rifles]` del ini:** cambian el modelo que se ve en cada rifle del jugador (tabla de modelos 0x726448).
+- **Menú tipo trainer (Insert):** capa dibujada encima de la ventana del juego (no le quita el foco), con categorías: armas, munición, granadas y explosivos, curación y equipo, objetos raros, todo el arsenal y munición llena. Flechas o teclado numérico: arriba/abajo moverse, Enter/5 elegir, Retroceso/0 volver, izquierda/derecha cantidad.
 - **`[Volcado]`:** guarda cada nivel descomprimido (AsuraCmp) en `scripts\research\`.
 
 ## Tipos de objeto del inventario (1-39)
