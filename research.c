@@ -192,10 +192,10 @@ static MENTRY g_m5[] = {
 static MENTRY g_m6[] = {
     {"Hacer aliado al NPC mas cercano", 0, 0, -10}, {"Que el NPC mas cercano me siga", 0, 0, -11},
     {"Que el NPC mas cercano deje de seguirme", 0, 0, -12}, {"Hacer aliados a todos en 15 m", 0, 0, -13},
-    {"Guardar los NPC en el registro", 0, 0, -14}};
+    {"Guardar los NPC en el registro", 0, 0, -14}, {"Vestir al mas cercano como GR (nombre celeste)", 0, 0, -15}};
 static struct { const char *title; MENTRY *e; int n; } g_menus[] = {
     {"PRINCIPAL", g_m0, 10}, {"ARMAS", g_m1, 15}, {"MUNICION", g_m2, 7}, {"GRANADAS Y EXPLOSIVOS", g_m3, 7},
-    {"CURACION Y EQUIPO", g_m4, 4}, {"OBJETOS RAROS", g_m5, 6}, {"ALIADOS (EXPERIMENTAL)", g_m6, 5}};
+    {"CURACION Y EQUIPO", g_m4, 4}, {"OBJETOS RAROS", g_m5, 6}, {"ALIADOS (EXPERIMENTAL)", g_m6, 6}};
 static int g_cur, g_sel[7], g_back[8], g_depth;
 static char g_msg[96] = "Flechas mover - Enter elegir - Retroceso volver";
 static HWND g_ov, g_game;
@@ -471,8 +471,34 @@ static void dump_npcs(void)
 }
 
 /* ---- Aliados (experimental) ----
- * Comparando al piloto de Extract the Pilot (aliado, siguiendo al jugador) con los demas NPC (clase 0x714b98):
- * +0x1f8 = bando (piloto y el civil 0, los NKVD 2) y +0x2f0 = a quien sigue (1000 = jugador 1, 999 = nadie). */
+ * Comparando al piloto de Extract the Pilot (tipo 75 "GR") y al civil (19 "Mechanic") con los NKVD (IA, clase 0x714b98,
+ * tabla 0x75a35c): +0xec actitud (amigos 1, enemigos -1), +0x1f8 (civil 0, piloto 1, enemigos 2), +0x178 tipo de
+ * soldado, +0x2f0 a quien sigue (1000 = jugador 1, 999 = nadie), +0x324 id de su cuerpo. El cuerpo (clase 0x710a28,
+ * tabla 0x75a340, el que nombra el HUD) tiene el id en +0xcc y el tipo en +0xf4 (nombre y color al apuntar). */
+static BYTE *body_of(BYTE *ai)
+{
+    DWORD *list = (DWORD *)0x75a340, **bk, id = *(DWORD *)(ai + 0x324);
+    int b, n;
+    if (IsBadReadPtr(list, 8)) return NULL;
+    bk = (DWORD **)list[0]; n = (int)list[1];
+    if (!bk || n <= 0 || n > 100000 || IsBadReadPtr(bk, n * 4)) return NULL;
+    for (b = 0; b < n; b++) {
+        DWORD *node;
+        for (node = bk[b]; node && !IsBadReadPtr(node, 12); node = (DWORD *)node[2]) {
+            BYTE *o = (BYTE *)node[0];
+            if (o && !IsBadReadPtr(o, 0x100) && *(DWORD *)o == 0x710a28 && *(DWORD *)(o + 0xcc) == id) return o;
+        }
+    }
+    return NULL;
+}
+static void make_ally(BYTE *o)
+{
+    char m[160];
+    snprintf(m, sizeof m, "aliado: NPC %p tipo %ld actitud %ld, +1f8 %ld -> actitud 1, +1f8 1", o, *(long *)(o + 0x178), *(long *)(o + 0xec), *(long *)(o + 0x1f8));
+    logr(m, 0);
+    *(int *)(o + 0xec) = 1;
+    *(int *)(o + 0x1f8) = 1;
+}
 static int ent_pos(BYTE *o, float *p)
 {
     BYTE *vb, *nd;
@@ -513,9 +539,7 @@ static void ally_action(int what)
             d = (p[0] - me[0]) * (p[0] - me[0]) + (p[1] - me[1]) * (p[1] - me[1]) + (p[2] - me[2]) * (p[2] - me[2]);
             if (what == 3) {
                 if (d < 15.f * 15.f) {
-                    snprintf(m, sizeof m, "aliado (15 m): NPC %p bando %%d -> 0", o);
-                    logr(m, *(int *)(o + 0x1f8));
-                    *(int *)(o + 0x1f8) = 0; cnt++;
+                    make_ally(o); cnt++;
                 }
             } else if (d < best) { best = d; nr = o; }
         }
@@ -524,7 +548,15 @@ static void ally_action(int what)
     if (!nr) { snprintf(g_msg, sizeof g_msg, "No hay NPC cerca"); return; }
     snprintf(m, sizeof m, "NPC %p a %.1f m: bando %%d, sigue a %ld, +2f8 %ld", nr, sqrtf(best), *(long *)(nr + 0x2f0), *(long *)(nr + 0x2f8));
     logr(m, *(int *)(nr + 0x1f8));
-    if (what == 0) { *(int *)(nr + 0x1f8) = 0; snprintf(g_msg, sizeof g_msg, "NPC a %.0f m: ahora aliado", sqrtf(best)); }
+    if (what == 0) { make_ally(nr); snprintf(g_msg, sizeof g_msg, "NPC a %.0f m: ahora aliado", sqrtf(best)); }
+    else if (what == 5) {
+        BYTE *bd = body_of(nr);
+        snprintf(m, sizeof m, "vestir como GR: NPC %p tipo %%d, cuerpo %p", nr, bd);
+        logr(m, *(int *)(nr + 0x178));
+        *(int *)(nr + 0x178) = 75;
+        if (bd) *(int *)(bd + 0xf4) = 75;
+        snprintf(g_msg, sizeof g_msg, bd ? "NPC a %.0f m: ahora es GR" : "NPC a %.0f m: tipo cambiado (sin cuerpo)", sqrtf(best));
+    }
     else if (what == 1) { *(DWORD *)(nr + 0x2f0) = 0x3e8; snprintf(g_msg, sizeof g_msg, "NPC a %.0f m: te sigue", sqrtf(best)); }
     else if (what == 2) { *(DWORD *)(nr + 0x2f0) = 0x3e7; snprintf(g_msg, sizeof g_msg, "NPC a %.0f m: deja de seguirte", sqrtf(best)); }
 }

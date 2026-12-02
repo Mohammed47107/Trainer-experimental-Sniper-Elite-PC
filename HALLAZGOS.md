@@ -15,7 +15,11 @@ El nombre de cada tipo es el texto 830 + 2 * tipo de English.asr. 1 munición de
 Sistema de armas + 0x5c = manos (4 ranuras; 0x513f90(ranura) devuelve el tipo del objeto de esa ranura, que está en manos+4+ranura*4 con el tipo en +0xc); 0x517ff0 devuelve el tipo de la ranura 3, si no la 2 (el arma en la mano). 0x5182f0(tipo) = cuántos hay en el inventario. Método +0x14 = 0x518790(tipo, cantidad, modo): modo 1 o 2 lo quita del inventario; modo 0 se lo pide al objeto de la mano (soltarlo).
 
 ## NPC
-Lista de NPC del nivel: 0x75a35c (+0 cubetas, +4 cuántas; nodo +0 objeto, +8 siguiente). Clase 0x714b98. Comparando a los 34 NPC de Extract the Pilot (32 NKVD, un civil y el piloto, que seguía al jugador): +0x1f8 = bando (NKVD 2; piloto y civil 0) y +0x2f0 = a quién sigue (piloto 1000 = jugador 1; el resto 999 = nadie). Posición como en los personajes de jugador (+4 → base virtual, +8 desplazamiento, +0xc nodo, +8 posición). Dueño del sistema de armas: id en +4, entidad con 0x464d00 en 0x75a4e4.
+Cuatro tablas de entidades por clase (+0 cubetas, +4 cuántas; nodo +0 objeto, +8 siguiente): 0x75a340 cuerpos (clase 0x710a28, los que nombra el HUD al apuntar), 0x75a35c y 0x75a378 la IA de cada NPC (clase 0x714b98; la 0x75a378 también tiene al jugador, 0x7197f8), 0x75a390 la del juego en red.
+- IA: +0xec actitud (amigos 1, enemigos -1), +0x1f8 (civil 0, piloto 1, enemigos 2), +0x178 tipo de soldado, +0x2f0 a quién sigue (1000 = jugador 1, 999 = nadie; cambiarlo hace que te siga), +0x324 id de su cuerpo.
+- Cuerpo: +0xcc id, +0xf4 tipo de soldado. 0x5dd0d0(tipo) da el nombre (texto): 61-73 y 109-118 NKVD, 1/5/6/10/11/20/21/33-40 RUS, 3/4/23-32/41-48 GER, 74-77/120-122 GR (resistencia), 7/100-108 OSS Agent, 95-99 Sniper...
+- Extract the Pilot: 27 NKVD, 5 RUS, el piloto (tipo 75, GR) y un civil (19, Mechanic).
+- Cambiar solo +0x1f8 no cambia el bando (siguen atacando y salen en naranja); seguir (+0x2f0) sí funciona.
 
 ## Tabla de modelos (0x726448)
 0 springfield (G43), 1 nagan_scope (Mosin), 2 mauser_scope (SVT), 3 nagan (Mosin sin mira, solo NPC), 4 mauser (Kar98k sin mira, solo NPC), 5 machgun, 6 Knife, 7 P38, 8 luger, 9 MG42, 10 MP40, 11 dp28, 12 Panzerfaust, 13 panzerschreck, 14 Pineapple, 15 stickgrenade, 16 smokegrenade...
