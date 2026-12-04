@@ -262,6 +262,22 @@ static char __cdecl drop_allow(int type)
 }
 /* soltar como el juego: 0x56aec0 (thiscall, jugador local: +0x34 = sistema de armas, +0x68 de este = manos ->
  * objeto de la mano -> metodo +0x3c(0) = soltar con animacion). El jugador local esta en 0x7adb10 (cuantos en 0x7adb14). */
+/* el juego suelta en dos tiempos: el gestor de acciones pide la animacion y deja programado (0x5e96d0: +0x1c, 2 s en
+ * +0x20) el soltado de verdad, 0x5e96f0 -> 0x519d70(sistema de armas): saca el arma del inventario y la deja en el
+ * suelo. El trainer hace la animacion y luego llama a 0x519d70 pasado ese tiempo. */
+static volatile DWORD g_dropAt;
+static void drop_finish_tick(void)
+{
+    if (g_dropAt && (int)(GetTickCount() - g_dropAt) >= 0) {
+        int was = g_dropRifles;
+        g_dropAt = 0;
+        if (!give_ok()) return;
+        g_dropRifles = 1;
+        ((void (__thiscall *)(void *))0x519d70)(g_wsys);
+        g_dropRifles = was;
+        logr("soltar: soltado final (0x519d70) hecho (%d)", 0);
+    }
+}
 static void drop_game(void)
 {
     /* lo mismo que 0x56aec0 sin pasar por el jugador local: sistema de armas +0x68 = manos, su metodo +0xc
@@ -279,6 +295,7 @@ static void drop_game(void)
     if (!drop_allow(t)) { g_dropRifles = was; snprintf(g_msg, sizeof g_msg, "Esto no se puede soltar (tipo %d)", t); return; }
     g_dropRifles = was;
     ((void (__thiscall *)(void *, int))(*(DWORD **)item)[15])(item, 0);
+    g_dropAt = GetTickCount() + 1600;
     snprintf(m, sizeof m, "soltar (como el juego): tipo %%d (%s)", t >= 1 && t <= 39 ? g_items[t] : "?");
     logr(m, t);
     snprintf(g_msg, sizeof g_msg, "Soltando: %s", t >= 1 && t <= 39 ? g_items[t] : "?");
@@ -459,6 +476,7 @@ static DWORD WINAPI menu_thread(LPVOID p)
             w5 = k5; w0 = k0;
             if (redraw) menu_place();
         }
+        drop_finish_tick();
         while (PeekMessageA(&m, NULL, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageA(&m); }
         Sleep(16);
     }
