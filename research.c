@@ -705,11 +705,13 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
                 CreateThread(NULL, 0, key_thread, NULL, 0, NULL);
                 CreateThread(NULL, 0, menu_thread, NULL, 0, NULL);
                 {   /* llamadas a 0x5117d0 (fusiles bloqueados) y 0x511810 (se puede soltar) del soltado */
-                    static const struct { DWORD at, to; void *fn; } pc[4] = {
+                    /* 0x519d70 = soltado al terminar la animacion: vuelve a mirar las dos listas (0x519d92, 0x519da3) */
+                    static const struct { DWORD at, to; void *fn; } pc[6] = {
                         {0x5e5c7b, 0x5117d0, (void *)drop_block}, {0x5e73b0, 0x5117d0, (void *)drop_block},
-                        {0x51922e, 0x511810, (void *)drop_allow}, {0x56aeec, 0x511810, (void *)drop_allow}};
+                        {0x51922e, 0x511810, (void *)drop_allow}, {0x56aeec, 0x511810, (void *)drop_allow},
+                        {0x519d92, 0x511810, (void *)drop_allow}, {0x519da3, 0x5117d0, (void *)drop_block}};
                     int q;
-                    for (q = 0; q < 4; q++) {
+                    for (q = 0; q < 6; q++) {
                         BYTE *c = (BYTE *)pc[q].at;
                         if (!IsBadReadPtr(c, 5) && c[0] == 0xE8 && (DWORD)(c + 5) + *(DWORD *)(c + 1) == pc[q].to) {
                             DWORD o2;
