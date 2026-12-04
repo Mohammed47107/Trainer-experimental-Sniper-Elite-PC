@@ -170,7 +170,8 @@ static MENTRY g_m0[] = {
     {"Armas", 0, 0, 1}, {"Municion", 0, 0, 2}, {"Granadas y explosivos", 0, 0, 3},
     {"Curacion y equipo", 0, 0, 4}, {"Objetos raros", 0, 0, 5},
     {"Todo el arsenal", 0, 0, -1}, {"Municion llena", 0, 0, -2},
-    {"Quitar el arma de las manos (la borra)", 0, 0, -3}, {"Soltar fusiles con la accion del juego", 0, 1, -21},
+    {"Soltar el arma de las manos", 0, 0, -4}, {"Quitar el arma de las manos (la borra)", 0, 0, -3},
+    {"Permitir soltar fusiles y pistolas", 0, 1, -21},
     {"Aliados (experimental)", 0, 0, 6}};
 static MENTRY g_m1[] = {
     {"G43 (francotirador)", 19, 1, 0}, {"M91 / Mosin (francotirador)", 20, 1, 0}, {"SVT (francotirador)", 21, 1, 0},
@@ -195,7 +196,7 @@ static MENTRY g_m6[] = {
     {"Que el NPC mas cercano deje de seguirme", 0, 0, -12}, {"Hacer aliados a todos en 15 m", 0, 0, -13},
     {"Guardar los NPC en el registro", 0, 0, -14}, {"Solo vestir al mas cercano como GR (nombre celeste)", 0, 0, -15}};
 static struct { const char *title; MENTRY *e; int n; } g_menus[] = {
-    {"PRINCIPAL", g_m0, 10}, {"ARMAS", g_m1, 15}, {"MUNICION", g_m2, 7}, {"GRANADAS Y EXPLOSIVOS", g_m3, 7},
+    {"PRINCIPAL", g_m0, 11}, {"ARMAS", g_m1, 15}, {"MUNICION", g_m2, 7}, {"GRANADAS Y EXPLOSIVOS", g_m3, 7},
     {"CURACION Y EQUIPO", g_m4, 4}, {"OBJETOS RAROS", g_m5, 6}, {"ALIADOS (EXPERIMENTAL)", g_m6, 7}};
 static int g_cur, g_sel[7], g_back[8], g_depth;
 static char g_msg[96] = "Flechas mover - Enter elegir - Retroceso volver";
@@ -252,6 +253,38 @@ static char __cdecl drop_block(int type)
     if (g_dropRifles) return 0;
     return ((char (__cdecl *)(int))0x5117d0)(type);
 }
+/* 0x511810(tipo) = se puede soltar (no: 12 cuchillo, 13-14, 16-18, 22-23 pistolas, 34-35); la usan 0x519220 (antes
+ * del aviso) y 0x56aec0 (soltar). Con la opcion, tambien las pistolas. */
+static char __cdecl drop_allow(int type)
+{
+    if (g_dropRifles && type >= 19 && type <= 23) return 1;
+    return ((char (__cdecl *)(int))0x511810)(type);
+}
+/* soltar como el juego: 0x56aec0 (thiscall, jugador local: +0x34 = sistema de armas, +0x68 de este = manos ->
+ * objeto de la mano -> metodo +0x3c(0) = soltar con animacion). El jugador local esta en 0x7adb10 (cuantos en 0x7adb14). */
+static void drop_game(void)
+{
+    DWORD **arr = *(DWORD ***)0x7adb10;
+    int cnt = *(int *)0x7adb14, i;
+    if (!give_ok()) { snprintf(g_msg, sizeof g_msg, "Aun no hay jugador: entra en una mision"); return; }
+    if (!arr || cnt <= 0 || cnt > 4 || IsBadReadPtr(arr, cnt * 4)) { snprintf(g_msg, sizeof g_msg, "No encuentro al jugador local"); return; }
+    for (i = 0; i < cnt; i++) {
+        BYTE *lp = (BYTE *)arr[i];
+        if (lp && !IsBadReadPtr(lp, 0x38) && *(void **)(lp + 0x34) == g_wsys) {
+            int t = ((int (__thiscall *)(void *))0x517ff0)(g_wsys);
+            int was = g_dropRifles;
+            char m[96];
+            g_dropRifles = 1;
+            ((void (__thiscall *)(void *))0x56aec0)(lp);
+            g_dropRifles = was;
+            snprintf(m, sizeof m, "soltar (como el juego): tipo %%d (%s)", t >= 1 && t <= 39 ? g_items[t] : "?");
+            logr(m, t);
+            snprintf(g_msg, sizeof g_msg, "Soltando: %s", t >= 1 && t <= 39 ? g_items[t] : "?");
+            return;
+        }
+    }
+    snprintf(g_msg, sizeof g_msg, "No encuentro al jugador local");
+}
 static void menu_select(void)
 {
     MENTRY *e = &g_menus[g_cur].e[g_sel[g_cur]];
@@ -266,9 +299,10 @@ static void menu_select(void)
         for (t = 1; t <= 6; t++) give(t, 200, "menu municion");
         if (give_ok()) snprintf(g_msg, sizeof g_msg, "Municion llena (200 de cada tipo)");
     } else if (e->sub == -3) drop_held(1);
+    else if (e->sub == -4) drop_game();
     else if (e->sub == -21) {
         g_dropRifles = !g_dropRifles; e->qty = g_dropRifles;
-        snprintf(g_msg, sizeof g_msg, g_dropRifles ? "Fusiles: se sueltan con la tecla de soltar del juego" : "Fusiles: como en el juego (no se sueltan)");
+        snprintf(g_msg, sizeof g_msg, g_dropRifles ? "Fusiles y pistolas: se pueden soltar" : "Fusiles y pistolas: como en el juego");
     }
     else if (e->sub == -20) snprintf(g_msg, sizeof g_msg, "Cambia el tipo con izquierda / derecha");
     else if (e->sub <= -10) ally_action(-10 - e->sub);
@@ -672,13 +706,19 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
                 VirtualProtect(vt, 8, old, &old);
                 CreateThread(NULL, 0, key_thread, NULL, 0, NULL);
                 CreateThread(NULL, 0, menu_thread, NULL, 0, NULL);
-                {   /* call 0x5117d0 en 0x5e5c7b -> drop_block */
-                    BYTE *c = (BYTE *)0x5e5c7b;
-                    if (!IsBadReadPtr(c, 5) && c[0] == 0xE8 && (DWORD)(c + 5) + *(DWORD *)(c + 1) == 0x5117d0) {
-                        DWORD o2;
-                        VirtualProtect(c, 5, PAGE_EXECUTE_READWRITE, &o2);
-                        *(DWORD *)(c + 1) = (DWORD)drop_block - (DWORD)(c + 5);
-                        VirtualProtect(c, 5, o2, &o2);
+                {   /* llamadas a 0x5117d0 (fusiles bloqueados) y 0x511810 (se puede soltar) del soltado */
+                    static const struct { DWORD at, to; void *fn; } pc[4] = {
+                        {0x5e5c7b, 0x5117d0, (void *)drop_block}, {0x5e73b0, 0x5117d0, (void *)drop_block},
+                        {0x51922e, 0x511810, (void *)drop_allow}, {0x56aeec, 0x511810, (void *)drop_allow}};
+                    int q;
+                    for (q = 0; q < 4; q++) {
+                        BYTE *c = (BYTE *)pc[q].at;
+                        if (!IsBadReadPtr(c, 5) && c[0] == 0xE8 && (DWORD)(c + 5) + *(DWORD *)(c + 1) == pc[q].to) {
+                            DWORD o2;
+                            VirtualProtect(c, 5, PAGE_EXECUTE_READWRITE, &o2);
+                            *(DWORD *)(c + 1) = (DWORD)pc[q].fn - (DWORD)(c + 5);
+                            VirtualProtect(c, 5, o2, &o2);
+                        }
                     }
                 }
             }
