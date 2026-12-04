@@ -170,7 +170,7 @@ static MENTRY g_m0[] = {
     {"Armas", 0, 0, 1}, {"Municion", 0, 0, 2}, {"Granadas y explosivos", 0, 0, 3},
     {"Curacion y equipo", 0, 0, 4}, {"Objetos raros", 0, 0, 5},
     {"Todo el arsenal", 0, 0, -1}, {"Municion llena", 0, 0, -2},
-    {"Quitar el arma de las manos", 0, 0, -3}, {"Soltar el arma al suelo", 0, 0, -4},
+    {"Quitar el arma de las manos (la borra)", 0, 0, -3}, {"Soltar fusiles con la accion del juego", 0, 1, -21},
     {"Aliados (experimental)", 0, 0, 6}};
 static MENTRY g_m1[] = {
     {"G43 (francotirador)", 19, 1, 0}, {"M91 / Mosin (francotirador)", 20, 1, 0}, {"SVT (francotirador)", 21, 1, 0},
@@ -243,6 +243,15 @@ static void drop_held(int mode)
     }
     snprintf(g_msg, sizeof g_msg, "%s: %s", mode ? "Quitado" : "Soltado", g_items[t]);
 }
+/* soltar fusiles: el gestor de acciones solo ofrece "%s to drop %s" (texto 0x331, 0x5e5cdd) para el arma de la mano
+ * si 0x5117d0(tipo) dice que no es intocable; esa funcion bloquea los tipos 19-21 (G43, Mosin, SVT). Se cambia su
+ * llamada en 0x5e5c7b: con la opcion activada no se bloquea ninguno y el juego los suelta con su animacion. */
+static volatile int g_dropRifles = 1;
+static char __cdecl drop_block(int type)
+{
+    if (g_dropRifles) return 0;
+    return ((char (__cdecl *)(int))0x5117d0)(type);
+}
 static void menu_select(void)
 {
     MENTRY *e = &g_menus[g_cur].e[g_sel[g_cur]];
@@ -257,7 +266,10 @@ static void menu_select(void)
         for (t = 1; t <= 6; t++) give(t, 200, "menu municion");
         if (give_ok()) snprintf(g_msg, sizeof g_msg, "Municion llena (200 de cada tipo)");
     } else if (e->sub == -3) drop_held(1);
-    else if (e->sub == -4) drop_held(0);
+    else if (e->sub == -21) {
+        g_dropRifles = !g_dropRifles; e->qty = g_dropRifles;
+        snprintf(g_msg, sizeof g_msg, g_dropRifles ? "Fusiles: se sueltan con la tecla de soltar del juego" : "Fusiles: como en el juego (no se sueltan)");
+    }
     else if (e->sub == -20) snprintf(g_msg, sizeof g_msg, "Cambia el tipo con izquierda / derecha");
     else if (e->sub <= -10) ally_action(-10 - e->sub);
     else give(e->type, e->qty, "menu");
@@ -305,6 +317,7 @@ static void menu_paint(HWND h)
         fill(dc, 0, y, MW, ROWH, on ? RGB(235, 235, 235) : RGB(22, 22, 22));
         text(dc, 12, y, MW - 24, ROWH, e->label, fg, DT_LEFT);
         if (e->sub > 0) text(dc, 12, y, MW - 24, ROWH, ">", fg, DT_RIGHT);
+        else if (e->sub == -21) text(dc, 12, y, MW - 24, ROWH, e->qty ? "SI" : "NO", on ? RGB(120, 18, 18) : RGB(200, 160, 60), DT_RIGHT);
         else if (e->sub == 0 || e->sub == -20) {
             snprintf(buf, sizeof buf, "< %d >", e->qty);
             text(dc, 12, y, MW - 24, ROWH, buf, on ? RGB(120, 18, 18) : RGB(200, 160, 60), DT_RIGHT);
@@ -659,6 +672,15 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
                 VirtualProtect(vt, 8, old, &old);
                 CreateThread(NULL, 0, key_thread, NULL, 0, NULL);
                 CreateThread(NULL, 0, menu_thread, NULL, 0, NULL);
+                {   /* call 0x5117d0 en 0x5e5c7b -> drop_block */
+                    BYTE *c = (BYTE *)0x5e5c7b;
+                    if (!IsBadReadPtr(c, 5) && c[0] == 0xE8 && (DWORD)(c + 5) + *(DWORD *)(c + 1) == 0x5117d0) {
+                        DWORD o2;
+                        VirtualProtect(c, 5, PAGE_EXECUTE_READWRITE, &o2);
+                        *(DWORD *)(c + 1) = (DWORD)drop_block - (DWORD)(c + 5);
+                        VirtualProtect(c, 5, o2, &o2);
+                    }
+                }
             }
         }
         oCmp = (PFN_CMP)detour(0x46b720, (void *)hkCmp, 5, eC);

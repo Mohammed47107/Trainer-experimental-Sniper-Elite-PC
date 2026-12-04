@@ -22,6 +22,9 @@ Cuatro tablas de entidades por clase (+0 cubetas, +4 cuántas; nodo +0 objeto, +
 - El bando sale del tipo de soldado: 0x72620c[tipo] (0x5dd0b0) = 0 neutral, 1 resistencia GR, 2 alemanes, 3 rusos/NKVD; 0x726014[tipo] = nombre interno. Cambiar el tipo a 75 (GR) en la IA y en el cuerpo pone el nombre "GR" en celeste al apuntar.
 - Cambiar solo +0x1f8 no cambia el bando (siguen atacando y salen en naranja); seguir (+0x2f0) sí funciona.
 
+## Soltar armas
+El gestor de acciones ofrece "%s to drop %s" (texto 0x331, 0x5e5cdd) para el arma de la mano (hueco 2) si 0x5117d0(tipo) no la bloquea; esa función solo bloquea 19-21 (G43, Mosin, SVT). El trainer cambia esa llamada (0x5e5c7b) para que el juego suelte también los fusiles con su animación. El soltado del juego termina en el mensaje 0x8011 al personaje (0x571280 → quitar ×1 modo 1, 0x571494); 0x518cd0 quita y avisa con ese mensaje.
+
 ## Tabla de modelos (0x726448)
 0 springfield (G43), 1 nagan_scope (Mosin), 2 mauser_scope (SVT), 3 nagan (Mosin sin mira, solo NPC), 4 mauser (Kar98k sin mira, solo NPC), 5 machgun, 6 Knife, 7 P38, 8 luger, 9 MG42, 10 MP40, 11 dp28, 12 Panzerfaust, 13 panzerschreck, 14 Pineapple, 15 stickgrenade, 16 smokegrenade...
 
