@@ -264,26 +264,24 @@ static char __cdecl drop_allow(int type)
  * objeto de la mano -> metodo +0x3c(0) = soltar con animacion). El jugador local esta en 0x7adb10 (cuantos en 0x7adb14). */
 static void drop_game(void)
 {
-    DWORD **arr = *(DWORD ***)0x7adb10;
-    int cnt = *(int *)0x7adb14, i;
+    /* lo mismo que 0x56aec0 sin pasar por el jugador local: sistema de armas +0x68 = manos, su metodo +0xc
+     * devuelve el objeto de la mano (tipo en +0xc); 0x511810 = se puede soltar; metodo +0x3c(0) del objeto = soltar */
+    BYTE *hands, *item;
+    int t, was;
+    char m[96];
     if (!give_ok()) { snprintf(g_msg, sizeof g_msg, "Aun no hay jugador: entra en una mision"); return; }
-    if (!arr || cnt <= 0 || cnt > 4 || IsBadReadPtr(arr, cnt * 4)) { snprintf(g_msg, sizeof g_msg, "No encuentro al jugador local"); return; }
-    for (i = 0; i < cnt; i++) {
-        BYTE *lp = (BYTE *)arr[i];
-        if (lp && !IsBadReadPtr(lp, 0x38) && *(void **)(lp + 0x34) == g_wsys) {
-            int t = ((int (__thiscall *)(void *))0x517ff0)(g_wsys);
-            int was = g_dropRifles;
-            char m[96];
-            g_dropRifles = 1;
-            ((void (__thiscall *)(void *))0x56aec0)(lp);
-            g_dropRifles = was;
-            snprintf(m, sizeof m, "soltar (como el juego): tipo %%d (%s)", t >= 1 && t <= 39 ? g_items[t] : "?");
-            logr(m, t);
-            snprintf(g_msg, sizeof g_msg, "Soltando: %s", t >= 1 && t <= 39 ? g_items[t] : "?");
-            return;
-        }
-    }
-    snprintf(g_msg, sizeof g_msg, "No encuentro al jugador local");
+    hands = *(BYTE **)((BYTE *)g_wsys + 0x68);
+    if (!hands || IsBadReadPtr(hands, 4)) { snprintf(g_msg, sizeof g_msg, "No tienes nada en las manos"); return; }
+    item = ((BYTE *(__thiscall *)(void *))(*(DWORD **)hands)[3])(hands);
+    if (!item || IsBadReadPtr(item, 0x10)) { snprintf(g_msg, sizeof g_msg, "No tienes nada en las manos"); return; }
+    t = *(int *)(item + 0xc);
+    was = g_dropRifles; g_dropRifles = 1;
+    if (!drop_allow(t)) { g_dropRifles = was; snprintf(g_msg, sizeof g_msg, "Esto no se puede soltar (tipo %d)", t); return; }
+    g_dropRifles = was;
+    ((void (__thiscall *)(void *, int))(*(DWORD **)item)[15])(item, 0);
+    snprintf(m, sizeof m, "soltar (como el juego): tipo %%d (%s)", t >= 1 && t <= 39 ? g_items[t] : "?");
+    logr(m, t);
+    snprintf(g_msg, sizeof g_msg, "Soltando: %s", t >= 1 && t <= 39 ? g_items[t] : "?");
 }
 static void menu_select(void)
 {
