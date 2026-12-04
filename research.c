@@ -369,7 +369,14 @@ static DWORD WINAPI menu_thread(LPVOID p)
         int focus, vis = IsWindowVisible(g_ov), redraw = 0, ins;
         if (fg) GetWindowThreadProcessId(fg, &pid);
         focus = pid == GetCurrentProcessId();
-        ins = (GetAsyncKeyState(VK_INSERT) & 0x8000) != 0;
+        /* abrir/cerrar: Insert, la tecla del signo "¿" (la que sea en la distribucion del teclado) o Ctrl+M */
+        {
+            static int vkq = -2;
+            if (vkq == -2) { SHORT r = VkKeyScanA((CHAR)0xBF); vkq = r == -1 ? -1 : (r & 0xff); }
+            ins = (GetAsyncKeyState(VK_INSERT) & 0x8000) != 0
+               || (vkq > 0 && (GetAsyncKeyState(vkq) & 0x8000) != 0)
+               || ((GetAsyncKeyState(VK_CONTROL) & 0x8000) && (GetAsyncKeyState('M') & 0x8000));
+        }
         if (focus && ins && !wIns) {
             if (vis) ShowWindow(g_ov, SW_HIDE);
             else { menu_place(); ShowWindow(g_ov, SW_SHOWNOACTIVATE); }
