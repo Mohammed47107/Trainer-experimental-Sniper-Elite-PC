@@ -11,10 +11,11 @@
  * esta en U-Bahn (level04a); en otros niveles puede no verse o colgar el juego.
  * Objetos: el sistema de armas del jugador (vtabla 0x70db58, objeto en personaje+0x1e8) recibe su equipo
  * inicial con el metodo +0x10 = 0x519c90(tipo 1..39, cantidad, municion, opcion) desde 0x56d4b0. Se guarda
- * el del jugador (llamada que vuelve a 0x56d549/0x56d558) y con Re Pag / Av Pag se le da el tipo siguiente /
- * anterior (1 unidad, municion llena); el numero queda en SniperElite.Research.log.
+ * el del jugador (llamada que vuelve a 0x56d549/0x56d558) para darle objetos desde el menu y [Objetos] Dar=.
  * Menu tipo trainer (Insert): capa encima de la ventana del juego, con el teclado numerico. Llama al mismo
- * metodo desde su hilo, igual que las teclas.
+ * metodo desde su hilo.
+ * Jugador (coop local): Re Pag o el menu eligen a quien van las acciones (jugador 1 / 2).
+ * Godmode: tecla Supr (del jugador elegido), la opcion del menu o [Trucos] Godmode=1 en el ini: rellena la salud del jugador cada fotograma.
  * Compilar (MinGW 32 bits): gcc -O2 -shared -s -o SniperElite.Research.asi research.c -static-libgcc -lgdi32
  */
 #include <windows.h>
@@ -69,6 +70,60 @@ static int __cdecl hkRead(int i, void *dst, int n)
 typedef void (__fastcall *PFN_ADDITEM)(void *, void *, int, int, int, int);
 static PFN_ADDITEM oAddItem;
 static void *volatile g_wsys;
+/* ---- Jugador elegido (coop local) ----
+ * Jugadores locales: *(BYTE ***)0x7adb10 (cuantos en 0x7adb14; 0 = jugador 1, 1 = jugador 2). Su +0x34 (clase
+ * 0x70dbd0) tiene en +4 el GUID (1000, 1001) y en +0x68 las manos. El sistema de armas que usa el trainer (clase
+ * 0x70db58) esta en el personaje (vtabla 0x7197f8, tabla 0x75a378) +0x1e8, con el mismo GUID en +4. Con un solo
+ * jugador local (campana, online) se usa el que guardo hkAddItem, como siempre. Re Pag o el menu alternan. */
+static volatile int g_player;
+static int local_count(void)
+{
+    int n;
+    if (IsBadReadPtr((void *)0x7adb10, 8)) return 0;
+    n = *(int *)0x7adb14;
+    return n > 0 && n <= 8 && *(void **)0x7adb10 ? n : 0;
+}
+static BYTE *local_at(int i)
+{
+    BYTE **a, *p, *ws;
+    int n = local_count();
+    if (i < 0 || i >= n) return NULL;
+    a = *(BYTE ***)0x7adb10;
+    if (IsBadReadPtr(a, n * 4)) return NULL;
+    p = a[i];
+    if (!p || IsBadReadPtr(p, 0x180)) return NULL;
+    ws = *(BYTE **)(p + 0x34);
+    if (!ws || IsBadReadPtr(ws, 0x70) || !*(void **)(ws + 0x68)) return NULL;
+    return p;
+}
+static int sel_player(void) { return g_player && local_count() >= 2 ? 1 : 0; }
+static int ws_valid(void *w) { return w && !IsBadReadPtr(w, 0x100) && *(DWORD *)w == 0x70db58; }
+static void *wsys_of(int i)
+{
+    if (local_count() >= 2) {
+        BYTE *p = local_at(i);
+        if (p) {
+            DWORD guid = ((DWORD *)*(BYTE **)(p + 0x34))[1], *list = (DWORD *)0x75a378, **bk;
+            int b, n;
+            if (!IsBadReadPtr(list, 8)) {
+                bk = (DWORD **)list[0]; n = (int)list[1];
+                if (bk && n > 0 && n <= 100000 && !IsBadReadPtr(bk, n * 4))
+                    for (b = 0; b < n; b++) {
+                        DWORD *node;
+                        for (node = bk[b]; node && !IsBadReadPtr(node, 12); node = (DWORD *)node[2]) {
+                            BYTE *o = (BYTE *)node[0], *w;
+                            if (!o || IsBadReadPtr(o, 0x1ec) || *(DWORD *)o != 0x7197f8) continue;
+                            w = *(BYTE **)(o + 0x1e8);
+                            if (ws_valid(w) && ((DWORD *)w)[1] == guid) return w;
+                        }
+                    }
+            }
+        }
+        if (i) return NULL;
+    } else if (i) return NULL;
+    return ws_valid(g_wsys) ? g_wsys : NULL;
+}
+static void *cur_wsys(void) { return wsys_of(sel_player()); }
 /* nombre de cada tipo de objeto: texto 830 + 2 * tipo de English.asr (el que muestra el HUD) */
 static const char *const g_items[40] = {"(nada)", "municion de pistola", "municion de rifle", "municion de PPSh-41",
     "municion de MP-40", "municion de MG-42", "municion de DP-28", "proyectil de tanque", "Panzerfaust (PF-60)",
@@ -126,35 +181,46 @@ static void __fastcall hkAddItem(void *self, void *unused, int type, int n, int 
     if (mine) give_list(self);
 }
 static void dump_npcs(void);
+static void god_toggle(void);
+static void player_toggle(void);
+static int god_any(void);
+static void god_tick(void);
+static void menu_refresh(void);
+static volatile int g_godOn[2];
+static void *g_oPlayerUpd;
+static volatile DWORD g_localTick;
 static DWORD WINAPI key_thread(LPVOID p)
 {
-    int t = 0, was[2] = {0, 0};
     (void)p;
     for (;;) {
-        int k[2], d;
         Sleep(30);
-        k[0] = GetAsyncKeyState(VK_PRIOR) & 0x8000; k[1] = GetAsyncKeyState(VK_NEXT) & 0x8000;
         {
             static int wasEnd;
             int e = (GetAsyncKeyState(VK_END) & 0x8000) != 0;
             if (e && !wasEnd) { dump_npcs(); MessageBeep(MB_OK); }
             wasEnd = e;
         }
-        for (d = 0; d < 2; d++) {
-            if (k[d] && !was[d] && g_wsys && !IsBadReadPtr(g_wsys, 0x100) && *(DWORD *)g_wsys == 0x70db58) {
-                t += d ? -1 : 1;
-                if (t < 1) t = 39;
-                if (t > 39) t = 1;
-                {
-                    char m[96];
-                    snprintf(m, sizeof m, "dado al jugador: tipo %%d (%s)", g_items[t]);
-                    logr(m, t);
-                }
-                oAddItem(g_wsys, NULL, t, 1, -1, 0);
-                MessageBeep(MB_OK);
+        {   /* Supr: godmode si / no (solo con el juego en primer plano) */
+            static int wasDel;
+            int e = (GetAsyncKeyState(VK_DELETE) & 0x8000) != 0;
+            HWND fg = GetForegroundWindow();
+            DWORD pid = 0;
+            if (fg) GetWindowThreadProcessId(fg, &pid);
+            if (e && !wasDel && pid == GetCurrentProcessId()) {
+                god_toggle(); MessageBeep(g_godOn[sel_player()] ? MB_OK : MB_ICONHAND); menu_refresh();
             }
-            was[d] = k[d];
+            wasDel = e;
         }
+        {   /* Re Pag: jugador 1 / 2 del trainer (coop local; solo con el juego en primer plano) */
+            static int wasPg;
+            int e = (GetAsyncKeyState(VK_PRIOR) & 0x8000) != 0;
+            HWND fg = GetForegroundWindow();
+            DWORD pid = 0;
+            if (fg) GetWindowThreadProcessId(fg, &pid);
+            if (e && !wasPg && pid == GetCurrentProcessId()) { player_toggle(); MessageBeep(MB_OK); menu_refresh(); }
+            wasPg = e;
+        }
+        if (god_any() && !(g_oPlayerUpd && GetTickCount() - g_localTick < 500)) god_tick();
     }
     return 0;
 }
@@ -167,12 +233,16 @@ static void dump_npcs(void);
  * Solo responde con el juego en primer plano. */
 typedef struct { const char *label; int type, qty, sub; } MENTRY;   /* sub: >0 submenu, <0 accion especial */
 static MENTRY g_m0[] = {
+    {"Jugador (coop local) - Re Pag", 0, 0, -23},
     {"Armas", 0, 0, 1}, {"Municion", 0, 0, 2}, {"Granadas y explosivos", 0, 0, 3},
     {"Curacion y equipo", 0, 0, 4}, {"Objetos raros", 0, 0, 5},
     {"Todo el arsenal", 0, 0, -1}, {"Municion llena", 0, 0, -2},
     {"Soltar el arma de las manos", 0, 0, -4}, {"Quitar el arma de las manos (la borra)", 0, 0, -3},
     {"Permitir soltar fusiles y pistolas", 0, 1, -21},
-    {"Aliados (experimental)", 0, 0, 6}};
+    {"Aliados (experimental)", 0, 0, 6},
+    {"Godmode (invulnerable) - Supr", 0, 0, -22},
+    {"Trucos", 0, 0, 7},
+    {"Teletransporte", 0, 0, 9}};
 static MENTRY g_m1[] = {
     {"G43 (francotirador)", 19, 1, 0}, {"M91 / Mosin (francotirador)", 20, 1, 0}, {"SVT (francotirador)", 21, 1, 0},
     {"M91 / Mosin sin mira", 31, 1, 0}, {"98K / Kar98k sin mira", 32, 1, 0}, {"Luger", 22, 1, 0}, {"P-38", 23, 1, 0},
@@ -195,10 +265,21 @@ static MENTRY g_m6[] = {
     {"Hacer aliado al NPC mas cercano", 0, 0, -10}, {"Que el NPC mas cercano me siga", 0, 0, -11},
     {"Que el NPC mas cercano deje de seguirme", 0, 0, -12}, {"Hacer aliados a todos en 15 m", 0, 0, -13},
     {"Guardar los NPC en el registro", 0, 0, -14}, {"Solo vestir al mas cercano como GR (nombre celeste)", 0, 0, -15}};
+static MENTRY g_m7[] = {   /* nombres de jugador con truco: -30 - n (n = bit del juego) */
+    {"Reb00: menu de trucos en la pausa", 0, 0, -33}, {"Panzer: balas explosivas de rifle", 0, 0, -30},
+    {"Stealth: balas silenciosas de rifle", 0, 0, -31}, {"Ratbomb: las ratas explotan", 0, 0, -32},
+    {"Trucos del menu Reb00 (directos)", 0, 0, 8}};
+static MENTRY g_m8[] = {   /* casillas del menu Reb00: -40 - bit de jugador local+0x74 */
+    {"Modo Dios (el del juego)", 0, 0, -40}, {"Municion infinita", 0, 0, -43}, {"Proyectiles infinitos", 0, 0, -44},
+    {"Modo Silencio", 0, 0, -41}, {"Modo Invisible", 0, 0, -42}};
+static MENTRY g_m9[] = {   /* -50 - accion */
+    {"Tempelhof: deposito + bomba de tiempo", 0, 0, -55}, {"Tempelhof: los cubos (Level08d)", 0, 0, -50}, {"Guardar esta posicion", 0, 0, -51},
+    {"Ir a la posicion guardada", 0, 0, -52}, {"Volver a donde estaba", 0, 0, -53}, {"Ver coordenadas", 0, 0, -54}};
 static struct { const char *title; MENTRY *e; int n; } g_menus[] = {
-    {"PRINCIPAL", g_m0, 11}, {"ARMAS", g_m1, 15}, {"MUNICION", g_m2, 7}, {"GRANADAS Y EXPLOSIVOS", g_m3, 7},
-    {"CURACION Y EQUIPO", g_m4, 4}, {"OBJETOS RAROS", g_m5, 6}, {"ALIADOS (EXPERIMENTAL)", g_m6, 7}};
-static int g_cur, g_sel[7], g_back[8], g_depth;
+    {"PRINCIPAL", g_m0, 15}, {"ARMAS", g_m1, 15}, {"MUNICION", g_m2, 7}, {"GRANADAS Y EXPLOSIVOS", g_m3, 7},
+    {"CURACION Y EQUIPO", g_m4, 4}, {"OBJETOS RAROS", g_m5, 6}, {"ALIADOS (EXPERIMENTAL)", g_m6, 7},
+    {"TRUCOS", g_m7, 5}, {"TRUCOS DEL MENU REB00", g_m8, 5}, {"TELETRANSPORTE", g_m9, 6}};
+static int g_cur, g_sel[10], g_back[8], g_depth;
 static char g_msg[96] = "Flechas mover - Enter elegir - Retroceso volver";
 static HWND g_ov, g_game;
 #define MW 380
@@ -207,16 +288,18 @@ static HWND g_ov, g_game;
 
 static int give_ok(void)
 {
-    return g_wsys && !IsBadReadPtr(g_wsys, 0x100) && *(DWORD *)g_wsys == 0x70db58;
+    return cur_wsys() != NULL;
 }
 static void give(int t, int n, const char *why)
 {
     char m[128];
-    if (!give_ok()) { snprintf(g_msg, sizeof g_msg, "Aun no hay jugador: entra en una mision"); return; }
-    oAddItem(g_wsys, NULL, t, n, -1, 0);
+    void *ws = cur_wsys();
+    if (!ws) { snprintf(g_msg, sizeof g_msg, "Aun no hay jugador: entra en una mision"); return; }
+    oAddItem(ws, NULL, t, n, -1, 0);
     snprintf(m, sizeof m, "%s: tipo %%d (%s) x%d", why, g_items[t], n);
     logr(m, t);
-    snprintf(g_msg, sizeof g_msg, "Dado: %s x%d", g_items[t], n);
+    if (local_count() >= 2) snprintf(g_msg, sizeof g_msg, "J%d: dado %s x%d", sel_player() + 1, g_items[t], n);
+    else snprintf(g_msg, sizeof g_msg, "Dado: %s x%d", g_items[t], n);
 }
 /* arma en las manos: sistema de armas + 0x5c = manos (4 ranuras; 0x513f90(ranura) devuelve el TIPO del objeto de
  * esa ranura, el objeto esta en manos+4+ranura*4 y su tipo en +0xc). 0x517ff0 devuelve el tipo de la ranura 3, si
@@ -226,7 +309,8 @@ static void drop_held(int mode)
 {
     int t, n, k, sl[4];
     char m0[128];
-    if (!give_ok()) { snprintf(g_msg, sizeof g_msg, "Aun no hay jugador: entra en una mision"); return; }
+    void *g_wsys = cur_wsys();   /* el del jugador elegido */
+    if (!g_wsys) { snprintf(g_msg, sizeof g_msg, "Aun no hay jugador: entra en una mision"); return; }
     for (k = 0; k < 4; k++) sl[k] = ((int (__thiscall *)(void *, int))0x513f90)((BYTE *)g_wsys + 0x5c, k);
     snprintf(m0, sizeof m0, "manos: ranuras %%d %d %d %d", sl[1], sl[2], sl[3]);
     logr(m0, sl[0]);
@@ -262,42 +346,320 @@ static char __cdecl drop_allow(int type)
 }
 /* soltar como el juego: 0x56aec0 (thiscall, jugador local: +0x34 = sistema de armas, +0x68 de este = manos ->
  * objeto de la mano -> metodo +0x3c(0) = soltar con animacion). El jugador local esta en 0x7adb10 (cuantos en 0x7adb14). */
-/* el juego suelta en dos tiempos: el gestor de acciones pide la animacion y deja programado (0x5e96d0: +0x1c, 2 s en
- * +0x20) el soltado de verdad, 0x5e96f0 -> 0x519d70(sistema de armas): saca el arma del inventario y la deja en el
- * suelo. El trainer hace la animacion y luego llama a 0x519d70 pasado ese tiempo. */
-static volatile DWORD g_dropAt;
-static void drop_finish_tick(void)
+/* el juego suelta en dos tiempos: el gestor de acciones llama a 0x56ae60(jugador local, 1): pide la animacion
+ * (objeto de la mano, metodo +0x3c(0)) y deja programado el soltado (0x5e96d0 en jugador+0x154). Cuando la animacion
+ * llega al punto de soltar, la actualizacion del jugador local (0x568a90) llama a 0x5e96f0 -> 0x519d70(sistema de
+ * armas): saca el arma de la ranura 2 y la deja en el suelo. El trainer pide lo mismo desde esa actualizacion
+ * (hilo del juego), con el jugador local cuyo +0x34 es el sistema de armas. */
+static volatile int g_dropReq;
+static BYTE *volatile g_dropTarget; /* coop local: jugador local que tiene que soltar (NULL = el que pase) */
+static void *g_oPlayerUpd;
+static void *g_local;
+static volatile DWORD g_localTick; /* ultima vez que la actualizacion paso por el jugador local */
+static void *g_localWs; /* su sistema de armas (+0x34); no siempre es el que guardo hkAddItem */
+static void drop_now(BYTE *p, const char *from)
 {
-    if (g_dropAt && (int)(GetTickCount() - g_dropAt) >= 0) {
-        int was = g_dropRifles;
-        g_dropAt = 0;
-        if (!give_ok()) return;
-        g_dropRifles = 1;
-        ((void (__thiscall *)(void *))0x519d70)(g_wsys);
-        g_dropRifles = was;
-        logr("soltar: soltado final (0x519d70) hecho (%d)", 0);
+    void *ws = *(void **)(p + 0x34);
+    int t = ((int (__thiscall *)(void *, int))0x513f90)((BYTE *)ws + 0x5c, 2);
+    char m[160];
+    ((void (__thiscall *)(void *, int))0x56ae60)(p, 1);
+    snprintf(m, sizeof m, "soltar (%s): 0x56ae60 (jugador local %p), tipo en la mano %d, programado %%d", from, p, t);
+    logr(m, *(int *)(p + 0x154 + 0x1c));
+}
+/* jugador local valido: su sistema de armas (+0x34, clase 0x70db58) lo tiene como dueno en +0xdc
+ * (0x519d70 y 0x569786 lo usan asi) */
+static BYTE *local_ok(BYTE *p)
+{
+    BYTE *ws;
+    if (!p || IsBadReadPtr(p, 0x180)) return NULL;
+    ws = *(BYTE **)(p + 0x34);
+    if (!ws || IsBadReadPtr(ws, 0xe0)) return NULL;
+    {   /* la primera vez, anota que tiene: clase del sistema de armas, su +0xdc y el +0x154 del jugador */
+        static int said;
+        if (!said) {
+            char m[200];
+            said = 1;
+            snprintf(m, sizeof m, "jugador %p: sistema de armas %p clase %08lx, su +0xdc %p, jugador+0x154 %p, manos %p (%%d)",
+                     p, ws, *(DWORD *)ws, *(void **)(ws + 0xdc), *(void **)(p + 0x154), *(void **)(ws + 0x68));
+            logr(m, 0);
+        }
+    }
+    if (!*(void **)(ws + 0x68)) return NULL; /* sin manos no es un jugador */
+    return p;
+}
+static BYTE *local_of_wsys(void)
+{
+    if (!g_wsys || IsBadReadPtr(g_wsys, 0xe0)) return NULL;
+    return local_ok(*(BYTE **)((BYTE *)g_wsys + 0xdc));
+}
+/* ---- Godmode ----
+ * Salud del personaje: float en personaje + *(int *)([personaje+4]+8) + 0x30 (0 o menos = muerto). El personaje es el
+ * dueno del sistema de armas (su +4 es el id; 0x464d00 lo busca en la lista de entidades 0x75a4e4). Con el godmode
+ * activo se le devuelve la salud llena (la mayor vista en este personaje) en cada actualizacion del jugador local
+ * (hilo del juego); si esa actualizacion no pasa, lo hace el hilo de teclas cada 30 ms. Tecla: Supr. Ini: [Trucos] Godmode. */
+static volatile int g_godOn[2]; /* por jugador (coop local); en campana solo el 0 */
+static float g_godMax[2];      /* salud llena de cada uno: la mayor vista; 0 = aun no se sabe */
+static float *player_hp(int i, BYTE **who)
+{
+    BYTE *pl, *vb, *hp;
+    void *ws = wsys_of(i);
+    if (!ws) return NULL;
+    pl = ((BYTE *(__thiscall *)(void *, DWORD, int))0x464d00)((void *)0x75a4e4, ((DWORD *)ws)[1], 1);
+    if (!pl || IsBadReadPtr(pl, 8)) return NULL;
+    vb = *(BYTE **)(pl + 4);
+    if (!vb || IsBadReadPtr(vb, 12)) return NULL;
+    hp = pl + *(int *)(vb + 8) + 0x30;
+    if (IsBadWritePtr(hp, 4)) return NULL;
+    if (who) *who = pl;
+    return (float *)hp;
+}
+static void god_tick(void)
+{
+    static BYTE *last[2];
+    static int said[2];
+    int i;
+    for (i = 0; i < 2; i++) {
+        BYTE *pl = NULL;
+        float *hp, h;
+        if (i && local_count() < 2) break;
+        hp = player_hp(i, &pl);
+        if (!hp) continue;
+        h = *hp;
+        if (pl != last[i]) {
+            char m[160];
+            last[i] = pl; g_godMax[i] = h > 0.f ? h : 0.f; said[i] = 0;
+            snprintf(m, sizeof m, "godmode J%d: personaje %p (vtabla %08lx), salud %.3f (%%d)", i + 1, pl, *(DWORD *)pl, h);
+            logr(m, g_godOn[i]);
+        }
+        if (h > g_godMax[i]) g_godMax[i] = h;
+        if (!g_godOn[i] || g_godMax[i] <= 0.f || h >= g_godMax[i]) continue;
+        if (h <= 0.f) {   /* ya muerto (un golpe mayor que la salud entera): no se revive */
+            if (!said[i]) { said[i] = 1; logr("godmode: el jugador %d murio de un golpe", i + 1); }
+            continue;
+        }
+        *hp = g_godMax[i];
     }
 }
+static int god_any(void) { return g_godOn[0] || g_godOn[1]; }
+static void god_toggle(void)
+{
+    char m[96];
+    int i = sel_player(), on = !g_godOn[i];
+    g_godOn[i] = on;
+    snprintf(m, sizeof m, "godmode J%d %s, salud llena %.3f (%%d)", i + 1, on ? "activado" : "desactivado", g_godMax[i]);
+    logr(m, on);
+    if (local_count() >= 2) snprintf(g_msg, sizeof g_msg, "Godmode J%d: %s (Supr)", i + 1, on ? "activado" : "desactivado");
+    else snprintf(g_msg, sizeof g_msg, on ? "Godmode: activado (Supr)" : "Godmode: desactivado (Supr)");
+}
+static void player_toggle(void)
+{
+    if (local_count() < 2) { g_player = 0; snprintf(g_msg, sizeof g_msg, "Solo hay un jugador local"); return; }
+    g_player = !g_player;
+    snprintf(g_msg, sizeof g_msg, "Trainer: jugador %d", g_player + 1);
+    logr("trainer: jugador elegido %d", g_player + 1);
+}
+/* ---- Trucos del juego ----
+ * Nombres de jugador: 0x611850 compara el nombre del perfil y guarda un bit por truco en perfil+0xe28: 1 panzer,
+ * 2 stealth, 4 ratbomb, 8 reb00 (no hay mas). El juego los consulta con cuatro funciones sin parametros: 0x60d8b0
+ * (panzer), 0x60d990 (stealth), 0x60d920 (ratbomb) y 0x60da00 (reb00: anade la pagina "Trucos" al menu de pausa).
+ * El trainer contesta que si en ellas, sin tocar el perfil; tampoco toca 0x60da70 ("algun truco"), que marca el perfil
+ * como tramposo (+0xfbf). Con 0x60d650 (partida en red) el juego no los permite y el trainer tampoco.
+ * Casillas del menu Reb00: bits de jugador local+0x74 (0 dios, 1 silencio, 2 invisible, 3 municion, 4 proyectiles),
+ * que alternan 0x563ec0 + 0x10 * bit (y avisan al personaje con el mensaje 0x800d); se llaman en el hilo del juego. */
+typedef char (__cdecl *PFN_CHEAT)(void);
+static const char *const g_nameKey[4] = {"Panzer", "Stealth", "Ratbomb", "Reb00"};
+static volatile int g_nameOn[4];
+static PFN_CHEAT g_oName[4];
+static char name_query(int i)
+{
+    if (g_nameOn[i] && !((PFN_CHEAT)0x60d650)()) return 1;
+    return g_oName[i]();
+}
+static char __cdecl hkPanzer(void) { return name_query(0); }
+static char __cdecl hkStealth(void) { return name_query(1); }
+static char __cdecl hkRatbomb(void) { return name_query(2); }
+static char __cdecl hkReb00(void) { return name_query(3); }
+static void names_init(const char *ini)
+{
+    static const BYTE e[] = {0xa0, 0x67, 0x3f, 0x7e, 0x00};
+    static const DWORD at[4] = {0x60d8b0, 0x60d990, 0x60d920, 0x60da00};
+    static void *const fn[4] = {(void *)hkPanzer, (void *)hkStealth, (void *)hkRatbomb, (void *)hkReb00};
+    int i;
+    for (i = 0; i < 4; i++) {
+        g_nameOn[i] = GetPrivateProfileIntA("Trucos", g_nameKey[i], 0, ini) != 0;
+        g_oName[i] = (PFN_CHEAT)detour(at[i], fn[i], 5, e);
+        if (!g_oName[i]) { g_nameOn[i] = 0; logr("trucos: no se pudo enganchar el nombre %d", i); }
+    }
+}
+static void name_toggle(int i)
+{
+    if (!g_oName[i]) { snprintf(g_msg, sizeof g_msg, "%s: no disponible en este exe", g_nameKey[i]); return; }
+    g_nameOn[i] = !g_nameOn[i];
+    if (i == 3 && g_nameOn[i]) snprintf(g_msg, sizeof g_msg, "Reb00: vuelve a abrir la pausa para verlo");
+    else snprintf(g_msg, sizeof g_msg, "%s: %s", g_nameKey[i], g_nameOn[i] ? "activado" : "desactivado");
+    logr(g_nameOn[i] ? "trucos: nombre %d activado" : "trucos: nombre %d desactivado", i);
+}
+static volatile LONG g_bitReq[2]; /* casillas pendientes de alternar, por jugador */
+static int bit_on(int b)
+{
+    int i = sel_player();
+    BYTE *p = local_at(i);
+    return p ? ((*(DWORD *)(p + 0x74) ^ (DWORD)g_bitReq[i]) >> b) & 1 : 0;
+}
+static void bit_toggle(int b, const char *label)
+{
+    static const BYTE e[] = {0x83, 0x71, 0x74};
+    int i = sel_player();
+    BYTE *f = (BYTE *)(0x563ec0 + 0x10 * b);
+    if (!g_oPlayerUpd || IsBadReadPtr(f, 4) || memcmp(f, e, 3) || f[3] != 1 << b) {
+        snprintf(g_msg, sizeof g_msg, "No disponible en este exe"); return;
+    }
+    if (!local_at(i)) { snprintf(g_msg, sizeof g_msg, "Aun no hay jugador: entra en una mision"); return; }
+    if (((PFN_CHEAT)0x60d650)()) { snprintf(g_msg, sizeof g_msg, "El juego no permite trucos en red"); return; }
+    __sync_fetch_and_xor(&g_bitReq[i], 1L << b);
+    snprintf(g_msg, sizeof g_msg, "%s: %s", label, bit_on(b) ? "activado" : "desactivado");
+}
+static void bits_apply(BYTE *p)
+{
+    int i, b;
+    for (i = 0; i < 2; i++) {
+        LONG r;
+        if (!g_bitReq[i] || local_at(i) != p) continue;
+        r = __sync_fetch_and_and(&g_bitReq[i], 0);
+        for (b = 0; b < 5; b++) if (r & (1L << b)) ((void (__thiscall *)(void *))(0x563ec0 + 0x10 * b))(p);
+        logr("trucos: casillas del menu Reb00 = %x", *(int *)(p + 0x74));
+    }
+}
+/* ---- Teletransporte ----
+ * Igual que "Transportar jugador" del juego (0x56cc20): cuerpo fisico = *(personaje + *(int *)([personaje+4]+8) + 0x10),
+ * posicion (pies) en +8 (x, y, z; y negativa = arriba) y 0x40dae0(cuerpo, posicion) lo mueve. Se hace en el hilo del juego.
+ * Level08d (Tempelhof): cuatro entidades en fila en x -80.4 a -83.7, z 66 usan human_special_stand_throwbucket. */
+typedef struct { float p[3]; char lv[64]; int ok; } SPOT;
+static SPOT g_spSave[2], g_spPrev[2], g_tpTo[2];
+static volatile LONG g_tpReq[2];
+static const char *level_name(void)
+{
+    const char *l = *(const char **)0x7b7308;
+    return l && !IsBadReadPtr(l, 4) ? l : "?";
+}
+static BYTE *body_of_player(int i)
+{
+    BYTE *o, *vb, *nd;
+    void *ws = wsys_of(i);
+    if (!ws) return NULL;
+    o = ((BYTE *(__thiscall *)(void *, DWORD, int))0x464d00)((void *)0x75a4e4, ((DWORD *)ws)[1], 1);
+    if (!o || IsBadReadPtr(o, 8)) return NULL;
+    vb = *(BYTE **)(o + 4);
+    if (!vb || IsBadReadPtr(vb, 12) || IsBadReadPtr(o + *(int *)(vb + 8) + 0x10, 4)) return NULL;
+    nd = *(BYTE **)(o + *(int *)(vb + 8) + 0x10);
+    return nd && !IsBadWritePtr(nd, 0x14) ? nd : NULL;
+}
+static int spot_here(int i, SPOT *s)
+{
+    BYTE *nd = body_of_player(i);
+    if (!nd) return 0;
+    memcpy(s->p, nd + 8, 12);
+    snprintf(s->lv, sizeof s->lv, "%s", level_name());
+    return s->ok = 1;
+}
+static void tp_go(int i, const SPOT *to)
+{
+    if (!g_oPlayerUpd || ((PFN_CHEAT)0x60d650)()) { snprintf(g_msg, sizeof g_msg, "Teletransporte no disponible (partida en red)"); return; }
+    if (!to->ok) { snprintf(g_msg, sizeof g_msg, "No hay ninguna posicion guardada"); return; }
+    if (_stricmp(to->lv, level_name())) { snprintf(g_msg, sizeof g_msg, "Esa posicion es de otro nivel"); return; }
+    if (!body_of_player(i) || !local_at(i)) { snprintf(g_msg, sizeof g_msg, "Aun no hay jugador: entra en una mision"); return; }
+    g_tpTo[i] = *to;
+    __sync_lock_test_and_set(&g_tpReq[i], 1);
+    snprintf(g_msg, sizeof g_msg, "Teletransporte a (%.0f, %.0f, %.0f)", to->p[0], to->p[1], to->p[2]);
+}
+static void tp_action(int what)
+{
+    int i = sel_player();
+    SPOT s;
+    if (what == 0 || what == 5) {
+        static const float cc[2][3] = {{-78.1f, -0.1f, 60.7f},   /* punto de paso de los NPC, a unos 6 m de la fila */
+                                       {51.1f, -0.15f, 45.1f}};  /* malla de navegacion junto a donde va la bomba */
+        const float *c = cc[what == 5];
+        const char *l = level_name(), *b = strrchr(l, 92);
+        if (_strnicmp(b ? b + 1 : l, "level08d", 8)) { snprintf(g_msg, sizeof g_msg, "Solo en Tempelhof Airport (Level08d)"); return; }
+        memcpy(s.p, c, 12); snprintf(s.lv, sizeof s.lv, "%s", l); s.ok = 1;
+        if (what == 5) give(28, 1, "deposito");
+        tp_go(i, &s);
+    } else if (what == 1) {
+        snprintf(g_msg, sizeof g_msg, spot_here(i, &g_spSave[i]) ? "Posicion guardada" : "Aun no hay jugador: entra en una mision");
+    } else if (what == 2) tp_go(i, &g_spSave[i]);
+    else if (what == 3) { s = g_spPrev[i]; tp_go(i, &s); }
+    else if (spot_here(i, &s)) {
+        char m[160];
+        snprintf(g_msg, sizeof g_msg, "x %.1f  y %.1f  z %.1f", s.p[0], s.p[1], s.p[2]);
+        snprintf(m, sizeof m, "coordenadas J%%d: %.2f %.2f %.2f en %.60s", s.p[0], s.p[1], s.p[2], s.lv);
+        logr(m, i + 1);
+    } else snprintf(g_msg, sizeof g_msg, "Aun no hay jugador: entra en una mision");
+}
+static void tp_apply(BYTE *p)
+{
+    int i;
+    for (i = 0; i < 2; i++) {
+        BYTE *nd;
+        char m[160];
+        if (!g_tpReq[i] || local_at(i) != p) continue;
+        __sync_lock_test_and_set(&g_tpReq[i], 0);
+        if (_stricmp(g_tpTo[i].lv, level_name()) || !(nd = body_of_player(i))) continue;
+        spot_here(i, &g_spPrev[i]);
+        ((void (__thiscall *)(void *, float *))0x40dae0)(nd, g_tpTo[i].p);
+        snprintf(m, sizeof m, "teletransporte J%%d: de (%.1f %.1f %.1f) a (%.1f %.1f %.1f)", g_spPrev[i].p[0], g_spPrev[i].p[1],
+                 g_spPrev[i].p[2], g_tpTo[i].p[0], g_tpTo[i].p[1], g_tpTo[i].p[2]);
+        logr(m, i + 1);
+    }
+}
+__attribute__((used)) static void __cdecl player_upd(BYTE *p)
+{
+    if (!local_ok(p)) return;
+    tp_apply(p);
+    bits_apply(p);
+    god_tick();
+    if (g_local != p) {
+        char m[160];
+        snprintf(m, sizeof m, "jugador local %p, su sistema de armas %p (el guardado %p) (%%d)", p, *(void **)(p + 0x34), g_wsys);
+        logr(m, 0);
+    }
+    g_local = p;
+    g_localWs = *(void **)(p + 0x34);
+    g_localTick = GetTickCount();
+    if (!g_dropReq || (g_dropTarget && g_dropTarget != p)) return;
+    g_dropReq = 0;
+    drop_now(p, "hilo del juego");
+}
+void hkPlayerUpd(void);
+__asm__(".text\n_hkPlayerUpd:\n\tpushl %ecx\n\tpushl %ecx\n\tcall _player_upd\n\taddl $4, %esp\n"
+        "\tpopl %ecx\n\tjmp *_g_oPlayerUpd\n");
 static void drop_game(void)
 {
-    /* lo mismo que 0x56aec0 sin pasar por el jugador local: sistema de armas +0x68 = manos, su metodo +0xc
-     * devuelve el objeto de la mano (tipo en +0xc); 0x511810 = se puede soltar; metodo +0x3c(0) del objeto = soltar */
-    BYTE *hands, *item;
-    int t, was;
-    char m[96];
-    if (!give_ok()) { snprintf(g_msg, sizeof g_msg, "Aun no hay jugador: entra en una mision"); return; }
-    hands = *(BYTE **)((BYTE *)g_wsys + 0x68);
+    BYTE *hands, *item, *p, *ws;
+    int t, live;
+    live = g_oPlayerUpd && g_local && GetTickCount() - g_localTick < 500;
+    if (local_count() >= 2) { p = local_at(sel_player()); g_dropTarget = p; }
+    else { p = live ? (BYTE *)g_local : local_of_wsys(); g_dropTarget = NULL; }
+    if (!p) {
+        snprintf(g_msg, sizeof g_msg, give_ok() ? "No encuentro al jugador local" : "Aun no hay jugador: entra en una mision");
+        logr("soltar: sin jugador local (%d)", live);
+        return;
+    }
+    ws = *(BYTE **)(p + 0x34);
+    hands = *(BYTE **)(ws + 0x68);
     if (!hands || IsBadReadPtr(hands, 4)) { snprintf(g_msg, sizeof g_msg, "No tienes nada en las manos"); return; }
     item = ((BYTE *(__thiscall *)(void *))(*(DWORD **)hands)[3])(hands);
     if (!item || IsBadReadPtr(item, 0x10)) { snprintf(g_msg, sizeof g_msg, "No tienes nada en las manos"); return; }
     t = *(int *)(item + 0xc);
-    was = g_dropRifles; g_dropRifles = 1;
-    if (!drop_allow(t)) { g_dropRifles = was; snprintf(g_msg, sizeof g_msg, "Esto no se puede soltar (tipo %d)", t); return; }
-    g_dropRifles = was;
-    ((void (__thiscall *)(void *, int))(*(DWORD **)item)[15])(item, 0);
-    g_dropAt = GetTickCount() + 1600;
-    snprintf(m, sizeof m, "soltar (como el juego): tipo %%d (%s)", t >= 1 && t <= 39 ? g_items[t] : "?");
-    logr(m, t);
+    if (!drop_allow(t) || drop_block(t)) {
+        snprintf(g_msg, sizeof g_msg, t >= 19 && t <= 23 ? "Activa \"Permitir soltar fusiles y pistolas\""
+                                                       : "Esto no se puede soltar (tipo %d)", t);
+        logr("soltar: el tipo %d no se puede soltar", t);
+        return;
+    }
+    logr(live ? "soltar: pedido para el tipo %d (hilo del juego)" : "soltar: pedido para el tipo %d (menu)", t);
+    if (live) g_dropReq = 1; /* lo hace la actualizacion del jugador local, en el hilo del juego */
+    else drop_now(p, "menu");
     snprintf(g_msg, sizeof g_msg, "Soltando: %s", t >= 1 && t <= 39 ? g_items[t] : "?");
 }
 static void menu_select(void)
@@ -319,6 +681,11 @@ static void menu_select(void)
         g_dropRifles = !g_dropRifles; e->qty = g_dropRifles;
         snprintf(g_msg, sizeof g_msg, g_dropRifles ? "Fusiles y pistolas: se pueden soltar" : "Fusiles y pistolas: como en el juego");
     }
+    else if (e->sub == -22) god_toggle();
+    else if (e->sub == -23) player_toggle();
+    else if (e->sub <= -50) tp_action(-50 - e->sub);
+    else if (e->sub <= -40) bit_toggle(-40 - e->sub, e->label);
+    else if (e->sub <= -30) name_toggle(-30 - e->sub);
     else if (e->sub == -20) snprintf(g_msg, sizeof g_msg, "Cambia el tipo con izquierda / derecha");
     else if (e->sub <= -10) ally_action(-10 - e->sub);
     else give(e->type, e->qty, "menu");
@@ -355,7 +722,9 @@ static void menu_paint(HWND h)
     text(dc, 0, 0, MW, HEADH - 4, "SNIPER ELITE", RGB(245, 235, 210), DT_CENTER);
     SelectObject(dc, sm);
     fill(dc, 0, HEADH, MW, 26, RGB(10, 10, 10));
-    text(dc, 10, HEADH, MW - 20, 26, g_menus[g_cur].title, RGB(200, 160, 60), DT_LEFT);
+    if (local_count() >= 2) snprintf(buf, sizeof buf, "%s - JUGADOR %d", g_menus[g_cur].title, sel_player() + 1);
+    else snprintf(buf, sizeof buf, "%s", g_menus[g_cur].title);
+    text(dc, 10, HEADH, MW - 20, 26, buf, RGB(200, 160, 60), DT_LEFT);
     snprintf(buf, sizeof buf, "%d / %d", g_sel[g_cur] + 1, n);
     text(dc, 10, HEADH, MW - 20, 26, buf, RGB(200, 200, 200), DT_RIGHT);
     SelectObject(dc, fnt);
@@ -367,6 +736,14 @@ static void menu_paint(HWND h)
         text(dc, 12, y, MW - 24, ROWH, e->label, fg, DT_LEFT);
         if (e->sub > 0) text(dc, 12, y, MW - 24, ROWH, ">", fg, DT_RIGHT);
         else if (e->sub == -21) text(dc, 12, y, MW - 24, ROWH, e->qty ? "SI" : "NO", on ? RGB(120, 18, 18) : RGB(200, 160, 60), DT_RIGHT);
+        else if (e->sub == -22) text(dc, 12, y, MW - 24, ROWH, g_godOn[sel_player()] ? "SI" : "NO", on ? RGB(120, 18, 18) : RGB(200, 160, 60), DT_RIGHT);
+        else if (e->sub <= -50) ;
+        else if (e->sub <= -30) text(dc, 12, y, MW - 24, ROWH, (e->sub <= -40 ? bit_on(-40 - e->sub) : g_nameOn[-30 - e->sub]) ? "SI" : "NO",
+                                     on ? RGB(120, 18, 18) : RGB(200, 160, 60), DT_RIGHT);
+        else if (e->sub == -23) {
+            snprintf(buf, sizeof buf, local_count() >= 2 ? "< %d >" : "%d (solo)", sel_player() + 1);
+            text(dc, 12, y, MW - 24, ROWH, buf, on ? RGB(120, 18, 18) : RGB(200, 160, 60), DT_RIGHT);
+        }
         else if (e->sub == 0 || e->sub == -20) {
             snprintf(buf, sizeof buf, "< %d >", e->qty);
             text(dc, 12, y, MW - 24, ROWH, buf, on ? RGB(120, 18, 18) : RGB(200, 160, 60), DT_RIGHT);
@@ -402,6 +779,10 @@ static void menu_place(void)
     if (g_game) ClientToScreen(g_game, &p);
     SetWindowPos(g_ov, HWND_TOPMOST, p.x, p.y, MW, menu_height(), SWP_NOACTIVATE);
     InvalidateRect(g_ov, NULL, FALSE);
+}
+static void menu_refresh(void)
+{
+    if (g_ov && IsWindowVisible(g_ov)) InvalidateRect(g_ov, NULL, FALSE);
 }
 static int key_rep(int down, int *was, int *held)
 {
@@ -471,12 +852,12 @@ static DWORD WINAPI menu_thread(LPVOID p)
                 snprintf(g_msg, sizeof g_msg, "Los aliados seran de tipo %d", e->qty);
                 redraw = 1;
             }
+            if ((lf || rt) && e->sub == -23) { player_toggle(); redraw = 1; }
             if (k5 && !w5) { menu_select(); redraw = 1; }
             if (k0 && !w0 && g_depth > 0) { g_cur = g_back[--g_depth]; redraw = 1; }
             w5 = k5; w0 = k0;
             if (redraw) menu_place();
         }
-        drop_finish_tick();
         while (PeekMessageA(&m, NULL, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageA(&m); }
         Sleep(16);
     }
@@ -601,8 +982,9 @@ static int player_pos(float *p)
 {
     /* el sistema de armas guarda en +4 el id de su dueno (0x51b9b0); 0x464d00 lo busca en la lista de entidades */
     BYTE *pl;
-    if (!give_ok()) return 0;
-    pl = ((BYTE *(__thiscall *)(void *, DWORD, int))0x464d00)((void *)0x75a4e4, ((DWORD *)g_wsys)[1], 1);
+    void *ws = cur_wsys();
+    if (!ws) return 0;
+    pl = ((BYTE *(__thiscall *)(void *, DWORD, int))0x464d00)((void *)0x75a4e4, ((DWORD *)ws)[1], 1);
     return ent_pos(pl, p);
 }
 static void ally_action(int what)
@@ -644,8 +1026,54 @@ static void ally_action(int what)
         if (bd) *(int *)(bd + 0xf4) = g_m6[0].qty;
         snprintf(g_msg, sizeof g_msg, bd ? "NPC a %.0f m: ahora es GR" : "NPC a %.0f m: tipo cambiado (sin cuerpo)", sqrtf(best));
     }
-    else if (what == 1) { *(DWORD *)(nr + 0x2f0) = 0x3e8; snprintf(g_msg, sizeof g_msg, "NPC a %.0f m: te sigue", sqrtf(best)); }
+    else if (what == 1) { void *ws = cur_wsys(); *(DWORD *)(nr + 0x2f0) = ws ? ((DWORD *)ws)[1] : 0x3e8; snprintf(g_msg, sizeof g_msg, "NPC a %.0f m: te sigue", sqrtf(best)); }
     else if (what == 2) { *(DWORD *)(nr + 0x2f0) = 0x3e7; snprintf(g_msg, sizeof g_msg, "NPC a %.0f m: deja de seguirte", sqrtf(best)); }
+}
+
+/* ---- Modelos que el nivel no trae ----
+ * 0x4aefd0 carga el nivel (nombre en *(char **)0x7b7308) y, si es coop en red (0x60d6a0), anade Misc\\MPChars\\CoChars.asr
+ * con 0x43ffa0(archivo, 0). Se cambia esa llamada a 0x60d6a0 (0x4af044) para anadir en el mismo punto los modelos de
+ * [Modelos] Extra, sacados de los niveles del usuario con extraer_modelos.exe (scripts\\research\\modelos\\<modelo>.asr).
+ * 0x42fb50(nombre) busca un modelo cargado: si el nivel ya lo trae no se anade. Solo fuera de la red (0x60d650). */
+static char g_extra[16][32];
+static int g_extraN;
+static char __cdecl hkLevelLoaded(void)
+{
+    const char *lv = *(const char **)0x7b7308;
+    int i;
+    if (g_extraN && !((PFN_CHEAT)0x60d650)() && !(lv && !IsBadReadPtr(lv, 1) && (strstr(lv, "frontend") || strstr(lv, "Frontend"))))
+        for (i = 0; i < g_extraN; i++) {
+            char rel[96], full[MAX_PATH], m[200];
+            const char *r;
+            snprintf(full, sizeof full, "%sresearch\\modelos\\%s.asr", g_dir, g_extra[i]);
+            snprintf(rel, sizeof rel, "scripts\\research\\modelos\\%s.asr", g_extra[i]);
+            if (((void *(__cdecl *)(const char *))0x42fb50)(g_extra[i])) r = "ya lo trae el nivel";
+            else if (GetFileAttributesA(full) == INVALID_FILE_ATTRIBUTES) r = "falta su archivo (extraer_modelos.exe)";
+            else {
+                ((char (__cdecl *)(const char *, int))0x43ffa0)(rel, 0);
+                r = ((void *(__cdecl *)(const char *))0x42fb50)(g_extra[i]) ? "anadido" : "NO se pudo cargar";
+            }
+            snprintf(m, sizeof m, "modelos: %s en %.60s: %s (%%d)", g_extra[i], lv ? lv : "?", r);
+            logr(m, i);
+        }
+    return ((PFN_CHEAT)0x60d6a0)();
+}
+static void models_init(const char *ini)
+{
+    BYTE *c = (BYTE *)0x4af044;
+    char v[256], *q;
+    DWORD old;
+    GetPrivateProfileStringA("Modelos", "Extra", "", v, sizeof v, ini);
+    for (q = strtok(v, " ,\t"); q && *q != ';' && g_extraN < 16; q = strtok(NULL, " ,\t"))
+        if (strlen(q) < sizeof g_extra[0] && !strpbrk(q, "%\\/:.")) strcpy(g_extra[g_extraN++], q);
+    if (!g_extraN) return;
+    if (IsBadReadPtr(c, 5) || c[0] != 0xE8 || (DWORD)(c + 5) + *(DWORD *)(c + 1) != 0x60d6a0) {
+        logr("modelos: no se pudo enganchar la carga del nivel (%d)", 0); return;
+    }
+    VirtualProtect(c, 5, PAGE_EXECUTE_READWRITE, &old);
+    *(DWORD *)(c + 1) = (DWORD)hkLevelLoaded - (DWORD)(c + 5);
+    VirtualProtect(c, 5, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), c, 5);
 }
 
 static const char *const g_rifles[7] = {"springfield", "nagan_scope", "mauser_scope", "nagan", "mauser", "machgun", "Knife"};
@@ -700,6 +1128,9 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
             if (GetFileAttributesA(ini) == INVALID_FILE_ATTRIBUTES) write_ini(ini);
             swap_rifles(ini);
             g_dump = GetPrivateProfileIntA("Volcado", "Activado", 0, ini);
+            names_init(ini);
+            models_init(ini);
+            g_godOn[0] = g_godOn[1] = GetPrivateProfileIntA("Trucos", "Godmode", 0, ini) != 0;
             {
                 char v[256], *q = v;
                 GetPrivateProfileStringA("Objetos", "Dar", "", v, sizeof v, ini);
@@ -724,12 +1155,15 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
                 CreateThread(NULL, 0, menu_thread, NULL, 0, NULL);
                 {   /* llamadas a 0x5117d0 (fusiles bloqueados) y 0x511810 (se puede soltar) del soltado */
                     /* 0x519d70 = soltado al terminar la animacion: vuelve a mirar las dos listas (0x519d92, 0x519da3) */
-                    static const struct { DWORD at, to; void *fn; } pc[6] = {
+                    static const struct { DWORD at, to; void *fn; } pc[8] = {
                         {0x5e5c7b, 0x5117d0, (void *)drop_block}, {0x5e73b0, 0x5117d0, (void *)drop_block},
                         {0x51922e, 0x511810, (void *)drop_allow}, {0x56aeec, 0x511810, (void *)drop_allow},
-                        {0x519d92, 0x511810, (void *)drop_allow}, {0x519da3, 0x5117d0, (void *)drop_block}};
+                        {0x519d92, 0x511810, (void *)drop_allow}, {0x519da3, 0x5117d0, (void *)drop_block},
+                        {0x56ae8d, 0x511810, (void *)drop_allow},
+                        /* 0x5e6250: si no tienes fusil (19-21), recoge solo el mas cercano a menos de 6 m */
+                        {0x5e637b, 0x5117d0, (void *)drop_block}};
                     int q;
-                    for (q = 0; q < 6; q++) {
+                    for (q = 0; q < 8; q++) {
                         BYTE *c = (BYTE *)pc[q].at;
                         if (!IsBadReadPtr(c, 5) && c[0] == 0xE8 && (DWORD)(c + 5) + *(DWORD *)(c + 1) == pc[q].to) {
                             DWORD o2;
@@ -738,6 +1172,11 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
                             VirtualProtect(c, 5, o2, &o2);
                         }
                     }
+                }
+                {   /* actualizacion del jugador local (hilo del juego): ahi se pide el soltado del trainer */
+                    static const BYTE eP[] = {0x81, 0xec, 0xa8, 0x00, 0x00, 0x00};
+                    g_oPlayerUpd = detour(0x568a90, (void *)hkPlayerUpd, 6, eP);
+                    logr(g_oPlayerUpd ? "actualizacion del jugador local enganchada (%d)" : "actualizacion del jugador local NO enganchada (%d)", 0);
                 }
             }
         }
