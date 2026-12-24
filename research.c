@@ -1,4 +1,5 @@
-/* SniperElite.Research.asi - herramienta local de investigacion (no se distribuye)
+/* SniperElite.Research.asi - trainer experimental y herramienta de investigacion de Sniper Elite (2005)
+ * Proyecto de aficionados, gratuito y sin animo de lucro. No oficial. No incluye archivos del juego.
  *
  * Guarda una copia descomprimida de los archivos "AsuraCmp" que lee el juego (los niveles .pc) en
  * scripts\research\<n>.bin, para buscar dentro los modelos y cinematicas. Solo uso personal.
@@ -124,6 +125,7 @@ static void *wsys_of(int i)
     return ws_valid(g_wsys) ? g_wsys : NULL;
 }
 static void *cur_wsys(void) { return wsys_of(sel_player()); }
+/* ojo: en los textos 37 es el cohete y 38 la placa, pero en el codigo la municion del Panzerschreck es el 38 (0x511720) */
 /* nombre de cada tipo de objeto: texto 830 + 2 * tipo de English.asr (el que muestra el HUD) */
 static const char *const g_items[40] = {"(nada)", "municion de pistola", "municion de rifle", "municion de PPSh-41",
     "municion de MP-40", "municion de MG-42", "municion de DP-28", "proyectil de tanque", "Panzerfaust (PF-60)",
@@ -131,7 +133,7 @@ static const char *const g_items[40] = {"(nada)", "municion de pistola", "munici
     "prismaticos", "piedra", "G43 (fusil de francotirador)", "M91 / Mosin (fusil de francotirador)",
     "SVT (fusil de francotirador)", "Luger", "P-38", "PPSh-41", "MP-40", "MG-42", "DP-28", "bomba de tiempo",
     "Panzerschreck", "granada trampa", "M91 / Mosin sin mira", "98K / Kar98k sin mira", "cubo", "Panzerfaust usado",
-    "caja de comida", "estaca", "cohete de Panzerschreck", "chapa de identificacion", "desconocido"};
+    "caja de comida", "estaca", "chapa de identificacion", "cohete de Panzerschreck", "desconocido"};
 static void logr(const char *fmt, int a)
 {
     char p[MAX_PATH]; FILE *f;
@@ -139,6 +141,12 @@ static void logr(const char *fmt, int a)
     f = fopen(p, "a");
     if (!f) return;
     fprintf(f, fmt, a); fputc(10, f); fclose(f);
+}
+/* partida en red que no es coop (0x60d650 = en red; modo 0x7e33b0, 4 = coop): ahi el trainer no hace nada, para que no
+ * sirva de ventaja contra otros jugadores */
+static int net_block(void)
+{
+    return ((char (__cdecl *)(void))0x60d650)() && *(DWORD *)0x7e33b0 != 4;
 }
 /* [Objetos] Dar=12,8,32 : tipos que se dan al jugador al empezar cada mision (junto con su equipo) */
 static int g_give[40], g_giveN;
@@ -178,7 +186,7 @@ static void __fastcall hkAddItem(void *self, void *unused, int type, int n, int 
     int mine = ra == 0x56d549 || ra == 0x56d558 || ra == 0x56d516;
     if (mine) { g_wsys = self; logr("sistema de armas del jugador guardado (rifle tipo %d)", type); }
     oAddItem(self, unused, type, n, ammo, opt);
-    if (mine) give_list(self);
+    if (mine && !net_block()) give_list(self);
 }
 static void dump_npcs(void);
 static void god_toggle(void);
@@ -242,7 +250,9 @@ static MENTRY g_m0[] = {
     {"Aliados (experimental)", 0, 0, 6},
     {"Godmode (invulnerable) - Supr", 0, 0, -22},
     {"Trucos", 0, 0, 7},
-    {"Teletransporte", 0, 0, 9}};
+    {"Teletransporte", 0, 0, 9},
+    {"Hacer aparecer aliados (RA)", 0, 0, 10},
+    {"Nombre al apuntar en todos los niveles", 0, 0, -24}};
 static MENTRY g_m1[] = {
     {"G43 (francotirador)", 19, 1, 0}, {"M91 / Mosin (francotirador)", 20, 1, 0}, {"SVT (francotirador)", 21, 1, 0},
     {"M91 / Mosin sin mira", 31, 1, 0}, {"98K / Kar98k sin mira", 32, 1, 0}, {"Luger", 22, 1, 0}, {"P-38", 23, 1, 0},
@@ -251,7 +261,7 @@ static MENTRY g_m1[] = {
 static MENTRY g_m2[] = {
     {"Municion de pistola", 1, 50, 0}, {"Municion de rifle", 2, 50, 0}, {"Municion de PPSh-41", 3, 100, 0},
     {"Municion de MP-40", 4, 100, 0}, {"Municion de MG-42", 5, 100, 0}, {"Municion de DP-28", 6, 100, 0},
-    {"Cohetes de Panzerschreck", 37, 5, 0}};
+    {"Cohetes de Panzerschreck", 38, 5, 0}};
 static MENTRY g_m3[] = {
     {"Granada de fragmentacion", 10, 5, 0}, {"Granada de palo", 9, 5, 0}, {"Granada de humo", 11, 5, 0},
     {"Granada trampa", 30, 3, 0}, {"Bomba de tiempo", 28, 2, 0}, {"TNT", 15, 2, 0}, {"Piedra", 18, 10, 0}};
@@ -259,7 +269,7 @@ static MENTRY g_m4[] = {
     {"Botiquin", 13, 1, 0}, {"Venda", 14, 1, 0}, {"Casco", 16, 1, 0}, {"Prismaticos", 17, 1, 0}};
 static MENTRY g_m5[] = {
     {"Cubo", 33, 1, 0}, {"Panzerfaust usado", 34, 1, 0}, {"Caja de comida", 35, 1, 0}, {"Estaca", 36, 1, 0},
-    {"Chapa de identificacion", 38, 1, 0}, {"Desconocido", 39, 1, 0}};
+    {"Chapa de identificacion", 37, 1, 0}, {"Desconocido", 39, 1, 0}};
 static MENTRY g_m6[] = {
     {"Tipo de aliado (74-77)", 0, 75, -20},
     {"Hacer aliado al NPC mas cercano", 0, 0, -10}, {"Que el NPC mas cercano me siga", 0, 0, -11},
@@ -275,11 +285,21 @@ static MENTRY g_m8[] = {   /* casillas del menu Reb00: -40 - bit de jugador loca
 static MENTRY g_m9[] = {   /* -50 - accion */
     {"Tempelhof: deposito + bomba de tiempo", 0, 0, -55}, {"Tempelhof: los cubos (Level08d)", 0, 0, -50}, {"Guardar esta posicion", 0, 0, -51},
     {"Ir a la posicion guardada", 0, 0, -52}, {"Volver a donde estaba", 0, 0, -53}, {"Ver coordenadas", 0, 0, -54}};
+static MENTRY g_m10[] = {   /* -60 - accion */
+    {"Aparecer a mi lado", 0, 0, -60}, {"Aparecer los 5 RA distintos", 0, 0, -73},
+    {"Aparecer los 4 agentes OSS", 0, 0, -74},
+    {"Aparecer TODOS los aliados", 0, 0, -75},
+    {"Aliado", 0, 0, -61}, {"Arma", 0, 0, -62}, {"Que me siga al aparecer", 0, 1, -63},
+    {"Que me sigan todos los creados", 0, 0, -64}, {"Que se queden donde estan", 0, 0, -65},
+    {"Aliados inmortales", 0, 1, -66}, {"Borrar al que apunto (solo creados)", 0, 0, -67},
+    {"Borrar el ultimo creado", 0, 0, -68}, {"Borrar todos los que cree", 0, 0, -69},
+    {"Tope de aliados a la vez", 0, 0, -70}, {"Cuantos de golpe", 0, 0, -71},
+    {"Punteria", 0, 0, -72}};
 static struct { const char *title; MENTRY *e; int n; } g_menus[] = {
-    {"PRINCIPAL", g_m0, 15}, {"ARMAS", g_m1, 15}, {"MUNICION", g_m2, 7}, {"GRANADAS Y EXPLOSIVOS", g_m3, 7},
+    {"PRINCIPAL", g_m0, 17}, {"ARMAS", g_m1, 15}, {"MUNICION", g_m2, 7}, {"GRANADAS Y EXPLOSIVOS", g_m3, 7},
     {"CURACION Y EQUIPO", g_m4, 4}, {"OBJETOS RAROS", g_m5, 6}, {"ALIADOS (EXPERIMENTAL)", g_m6, 7},
-    {"TRUCOS", g_m7, 5}, {"TRUCOS DEL MENU REB00", g_m8, 5}, {"TELETRANSPORTE", g_m9, 6}};
-static int g_cur, g_sel[10], g_back[8], g_depth;
+    {"TRUCOS", g_m7, 5}, {"TRUCOS DEL MENU REB00", g_m8, 5}, {"TELETRANSPORTE", g_m9, 6}, {"ALIADOS DE LA RESISTENCIA", g_m10, 16}};
+static int g_cur, g_sel[11], g_back[8], g_depth;
 static char g_msg[96] = "Flechas mover - Enter elegir - Retroceso volver";
 static HWND g_ov, g_game;
 #define MW 380
@@ -334,14 +354,14 @@ static void drop_held(int mode)
 static volatile int g_dropRifles = 1;
 static char __cdecl drop_block(int type)
 {
-    if (g_dropRifles) return 0;
+    if (g_dropRifles && !net_block()) return 0;
     return ((char (__cdecl *)(int))0x5117d0)(type);
 }
 /* 0x511810(tipo) = se puede soltar (no: 12 cuchillo, 13-14, 16-18, 22-23 pistolas, 34-35); la usan 0x519220 (antes
  * del aviso) y 0x56aec0 (soltar). Con la opcion, tambien las pistolas. */
 static char __cdecl drop_allow(int type)
 {
-    if (g_dropRifles && type >= 19 && type <= 23) return 1;
+    if (g_dropRifles && !net_block() && type >= 19 && type <= 23) return 1;
     return ((char (__cdecl *)(int))0x511810)(type);
 }
 /* soltar como el juego: 0x56aec0 (thiscall, jugador local: +0x34 = sistema de armas, +0x68 de este = manos ->
@@ -418,6 +438,7 @@ static void god_tick(void)
     static BYTE *last[2];
     static int said[2];
     int i;
+    if (net_block()) return;
     for (i = 0; i < 2; i++) {
         BYTE *pl = NULL;
         float *hp, h;
@@ -445,6 +466,7 @@ static void god_toggle(void)
 {
     char m[96];
     int i = sel_player(), on = !g_godOn[i];
+    if (net_block()) { snprintf(g_msg, sizeof g_msg, "El trainer no funciona en partidas online"); return; }
     g_godOn[i] = on;
     snprintf(m, sizeof m, "godmode J%d %s, salud llena %.3f (%%d)", i + 1, on ? "activado" : "desactivado", g_godMax[i]);
     logr(m, on);
@@ -458,6 +480,35 @@ static void player_toggle(void)
     snprintf(g_msg, sizeof g_msg, "Trainer: jugador %d", g_player + 1);
     logr("trainer: jugador elegido %d", g_player + 1);
 }
+/* ---- Nombre al apuntar ----
+ * El HUD (0x50a1d0) pregunta a 0x60e760(id del jugador) si escribe el nombre de quien esta bajo la mira. Solo contesta
+ * que si con el modo tutorial del perfil (+0xfb8), en la dificultad mas facil y en los niveles 2, 4 y 6 de la tabla
+ * 0x757538 (escritos en el codigo). La misma pregunta decide en 0x56cfbb si se busca a quien apunta el jugador (lo guarda
+ * en personaje+0x294, de donde lo lee el HUD), asi que se cambian las dos llamadas. */
+typedef char (__cdecl *PFN_CHEAT)(void);
+static volatile int g_names;
+static char __cdecl hkNames(DWORD id)
+{
+    if (g_names && !((PFN_CHEAT)0x60d650)()) return 1;
+    return ((char (__cdecl *)(DWORD))0x60e760)(id);
+}
+static void show_names_init(const char *ini)
+{
+    static const DWORD at[2] = {0x50a6c7, 0x56cfbb};
+    int i;
+    for (i = 0; i < 2; i++) {
+        BYTE *c = (BYTE *)at[i];
+        DWORD old;
+        if (IsBadReadPtr(c, 5) || c[0] != 0xE8 || (DWORD)(c + 5) + *(DWORD *)(c + 1) != 0x60e760) {
+            logr("nombres: no se pudo enganchar la llamada %d", i); continue;
+        }
+        VirtualProtect(c, 5, PAGE_EXECUTE_READWRITE, &old);
+        *(DWORD *)(c + 1) = (DWORD)hkNames - (DWORD)(c + 5);
+        VirtualProtect(c, 5, old, &old);
+        FlushInstructionCache(GetCurrentProcess(), c, 5);
+    }
+    g_names = GetPrivateProfileIntA("HUD", "NombreAlApuntar", 1, ini) != 0;
+}
 /* ---- Trucos del juego ----
  * Nombres de jugador: 0x611850 compara el nombre del perfil y guarda un bit por truco en perfil+0xe28: 1 panzer,
  * 2 stealth, 4 ratbomb, 8 reb00 (no hay mas). El juego los consulta con cuatro funciones sin parametros: 0x60d8b0
@@ -466,7 +517,6 @@ static void player_toggle(void)
  * como tramposo (+0xfbf). Con 0x60d650 (partida en red) el juego no los permite y el trainer tampoco.
  * Casillas del menu Reb00: bits de jugador local+0x74 (0 dios, 1 silencio, 2 invisible, 3 municion, 4 proyectiles),
  * que alternan 0x563ec0 + 0x10 * bit (y avisan al personaje con el mensaje 0x800d); se llaman en el hilo del juego. */
-typedef char (__cdecl *PFN_CHEAT)(void);
 static const char *const g_nameKey[4] = {"Panzer", "Stealth", "Ratbomb", "Reb00"};
 static volatile int g_nameOn[4];
 static PFN_CHEAT g_oName[4];
@@ -612,9 +662,709 @@ static void tp_apply(BYTE *p)
         logr(m, i + 1);
     }
 }
+/* ---- Hacer aparecer aliados ----
+ * El nivel crea cada NPC con 0x5a3660(guid, &datos) a partir de su trozo ENTI 0x8001; aqui se hace lo mismo con una
+ * plantilla (scripts\research\modelos\aliado.ent, de extraer_modelos.exe @aliado) y un guid libre (0x456330). Lo que
+ * cambia (desde el principio del trozo): guid en +168 y +612, tipo de soldado (modelo) en +196, arma en +384 y +408 y
+ * su municion en +420 (tipo << 16 | cantidad), arma a la vista (hash del modelo) en +240, +252 o +256, id de sus puntos de paso en
+ * +456 (uno que no use el nivel), dormido hasta que un evento lo active en +700 (0 = despierto; con 1
+ * existe pero ni se ve ni actua), a quien avisa al morir en +716 (999 nadie), posicion en +728 y giro (cuaternion) en
+ * +740. El cuerpo visible lo crea el juego solo. Se hace en el hilo del juego. */
+static const struct { int t; const char *skin, *label; } g_ra[] = {
+    {22, "resistance1", "Resistencia 1"}, {74, "resistance2", "Resistencia 2"}, {75, "resistance3", "Resistencia 3"},
+    {76, "resistance4", "Resistencia 4"}, {77, "resistance5", "Resistencia 5"},
+    /* agentes OSS (tambien bando 1); los otros seis tipos no tienen modelo en ningun nivel */
+    {7, "agent1", "Agente OSS 1"}, {102, "agent4", "Agente OSS 4"}, {103, "agent5", "Agente OSS 5"}, {106, "agent8", "Agente OSS 8"},
+    /* los dos RA armados de Karlshorst (Meet the Informant); el herido, 120, se deja fuera a proposito */
+    {121, "1aresistance4", "RA Karlshorst 1"}, {122, "1aresistance5", "RA Karlshorst 2"},
+    /* civiles, neutrales para el juego: ra_tick los pasa al equipo 1 */
+    {13, "scientist1", "Dr. Lohmann"}, {17, "scientist2", "Cientifico 2"},
+    {68, "scientist5", "Cientifico 1"}, {126, "pilot", "Piloto"},
+    {19, "mechanic2", "Hermano del piloto"}, {18, "mechanic1", "Mecanico (U-Bahn)"}};
+#define N_FIVE 5   /* los RA, que van primero: los de "Aparecer los 5 distintos" */
+#define N_OSS 4    /* los OSS, que van justo detras: los de "Aparecer los 4 OSS" */
+static const struct { int t, ammo, n, at; DWORD show; const char *label; } g_raw[] = {
+    {25, 4, 32, 240, 0x33375f, "MP-40"}, {24, 3, 71, 240, 0x31313da7, "PPSh-41"}, {26, 5, 50, 256, 0x331598, "MG-42"},
+    {27, 6, 47, 256, 0x2f1fd2, "DP-28"}, {32, 2, 20, 252, 0xbf8e0f5f, "Kar98k"}, {31, 2, 20, 252, 0x63bc041, "M91"},
+    {21, 2, 20, 252, 0x24966d74, "SVT"}, {29, 38, 99, 244, 0xdc7849c9, "Panzerschreck"},
+    {22, 1, 80, 248, 0x628a92b, "Luger"}, {23, 1, 80, 248, 0x1aad5, "P-38"}};
+#define N_RA ((int)(sizeof g_ra / sizeof g_ra[0]))
+#define N_RAW ((int)(sizeof g_raw / sizeof g_raw[0]))
+#define N_SLOT 1024
+static int g_raMax = 1000, g_raBatch = 1;   /* tope propio, no del juego (1000 = sin limite) y cuantos se crean de golpe */
+static BYTE g_raTpl[804];
+static int g_raTplOk, g_raSel, g_rawSel, g_raFollow = 1, g_raCount;
+static DWORD g_raGuid[N_SLOT], g_raLead[N_SLOT]; /* cada aliado creado y a quien sigue (999 nadie) */
+static BYTE *g_raObj[N_SLOT]; /* objeto de cada uno, para no confundirlo con otro NPC */
+static int g_raType[N_SLOT], g_raSeq[N_SLOT];
+static struct { DWORD guid, t; } g_raDead[N_SLOT];   /* cuerpos por quitar */
+static volatile int g_raImmortal = 1;
+/* punteria de los creados, IA +0xd4: multiplica la dispersion del arma por 2, 1, 0,5 y 0,25 (0x51ae60); los oficiales buenos llevan 3 */
+static volatile int g_raAim = 4;
+/* tiros que falla a proposito, en %, a 5, 10, 20 y 30 m (IA +0xc0..+0xcc, 0x5ca4b0). La 1 es la de la plantilla; la 2, la de los ALE buenos de
+ * level03e; la 3, algo mejor aun. Con la 3 corren ademas como los SS (+0xd8 = 130) */
+static const float g_aimMiss[5][4] = {{25, 35, 70, 90}, {10, 14.85f, 54, 82.5f}, {6, 4.95f, 13.5f, 16.5f}, {3, 3, 4, 5}, {0, 0, 0, 0}};
+static const char *const g_aimName[] = {"mala", "normal", "buena", "maquina", "imposible"};
+static volatile LONG g_raDel; /* 1 el apuntado por J1, 2 por J2, 3 el ultimo, 4 todos */
+/* cola de pedidos de cada jugador: el menu mete por la cola y el hilo del juego saca uno por fotograma. Cada uno lleva su
+ * aspecto (byte bajo) y su arma (byte alto), asi que se puede pedir mas mientras salen */
+#define N_REQ 4096
+static volatile WORD g_raQ[2][N_REQ];
+static volatile LONG g_raQin[2], g_raQout[2];
+static BYTE *npc_by_guid(DWORD guid)
+{
+    /* cada entidad esta en la cubeta guid & (cubetas - 1), como la busca el juego (0x549690) */
+    DWORD *list = (DWORD *)0x75a35c, *node;
+    int n = (int)list[1];
+    if (!list[0] || n <= 0 || n > 100000 || (n & (n - 1)) || IsBadReadPtr((void *)list[0], n * 4)) return NULL;
+    for (node = ((DWORD **)list[0])[guid & (n - 1)]; node && !IsBadReadPtr(node, 12); node = (DWORD *)node[2]) {
+        BYTE *o = (BYTE *)node[0];
+        if (o && !IsBadReadPtr(o, 0x328) && *(DWORD *)o == 0x714b98 && *(DWORD *)(o + 0x324) == guid) return o;
+    }
+    return NULL;
+}
+static float *npc_hp(BYTE *o)
+{
+    BYTE *vb = *(BYTE **)(o + 4), *hp;
+    if (!vb || IsBadReadPtr(vb, 12)) return NULL;
+    hp = o + *(int *)(vb + 8) + 0x30;
+    return IsBadWritePtr(hp, 4) ? NULL : (float *)hp;
+}
+/* el aliado i si sigue siendo el que se creo: guid de la lista, su tipo de soldado y, ademas, el mismo objeto o la vida
+ * de los inmortales (ningun NPC del nivel pasa de 100). Asi nunca se toca a uno del mapa aunque se reutilice un guid */
+static BYTE *ra_mine(int i)
+{
+    BYTE *o = g_raGuid[i] ? npc_by_guid(g_raGuid[i]) : NULL;
+    float *hp;
+    if (!o || *(int *)(o + 0x178) != g_raType[i] || !(hp = npc_hp(o))) return NULL;
+    if (*hp > 50000.f) g_raObj[i] = o;   /* tras cargar un punto de control el objeto es otro */
+    return g_raObj[i] == o ? o : NULL;
+}
+static int ra_alive(void)
+{
+    int i, n = 0;
+    for (i = 0; i < N_SLOT; i++) if (ra_mine(i)) n++;
+    return n;
+}
+/* borrar como el juego (0x5700f2): metodo +4 de la base de la entidad (0x455b90), que la marca para eliminarla al
+ * acabar el fotograma */
+static int ra_delete(int i)
+{
+    BYTE *o = ra_mine(i), *vb, *base;
+    DWORD **vt;
+    if (!o) return 0;
+    vb = *(BYTE **)(o + 4);
+    base = o + 4 + *(int *)(vb + 4);
+    if (IsBadWritePtr(base, 0x10)) return 0;
+    vt = *(DWORD ***)base;
+    if ((DWORD)vt != 0x714aec || (DWORD)vt[1] != 0x455b90 || *(DWORD *)(base + 4) != g_raGuid[i]) return 0;
+    logr("aliado: borrar guid %d", g_raGuid[i]);
+    g_raDead[i].guid = g_raGuid[i]; g_raDead[i].t = GetTickCount();
+    ((void (__thiscall *)(void *))vt[1])(base);
+    g_raGuid[i] = 0; g_raObj[i] = NULL;
+    return 1;
+}
+/* el cuerpo que se ve (clase 0x710a28, tabla 0x75a340) es otra entidad y no se va con la IA: se borra igual, con el metodo
+ * +4 de su base (0x457590), un momento despues para que ningun aviso pendiente lo vuelva a crear */
+static void ra_bodies_tick(void)
+{
+    int i;
+    for (i = 0; i < N_SLOT; i++) {
+        DWORD guid = g_raDead[i].guid, age = GetTickCount() - g_raDead[i].t, *list = (DWORD *)0x75a340, **bk;
+        int b, n;
+        if (!guid || age < 250) continue;
+        if (age > 5000) { g_raDead[i].guid = 0; continue; }
+        if (npc_by_guid(guid) || IsBadReadPtr(list, 8)) continue;
+        bk = (DWORD **)list[0]; n = (int)list[1];
+        if (!bk || n <= 0 || n > 100000 || IsBadReadPtr(bk, n * 4)) continue;
+        for (b = 0; b < n; b++) {
+            DWORD *node;
+            for (node = bk[b]; node && !IsBadReadPtr(node, 12); node = (DWORD *)node[2]) {
+                BYTE *o = (BYTE *)node[0], *vb, *base;
+                DWORD *vt;
+                if (!o || IsBadReadPtr(o, 0x420) || *(DWORD *)o != 0x710a28 || *(DWORD *)(o + 0xcc) != guid) continue;
+                vb = *(BYTE **)(o + 4);
+                if (!vb || IsBadReadPtr(vb, 8)) continue;
+                base = o + 4 + *(int *)(vb + 4);
+                if (IsBadWritePtr(base, 0x10) || *(DWORD *)(base + 4) != guid || (*(DWORD *)(base + 0xc) & 1)) continue;
+                vt = *(DWORD **)base;
+                if ((DWORD)vt != 0x7109f8 || vt[1] != 0x457590) continue;
+                ((void (__thiscall *)(void *))vt[1])(base);
+                logr("aliado: cuerpo %d quitado", guid);
+            }
+        }
+    }
+}
+static void ra_delete_tick(void)
+{
+    int what = __sync_lock_test_and_set(&g_raDel, 0), k, n = 0;
+    if (!what) return;
+    if (what <= 2) {
+        void *ws = wsys_of(what - 1);
+        BYTE *me = ws ? ((BYTE *(__thiscall *)(void *, DWORD, int))0x464d00)((void *)0x75a4e4, ((DWORD *)ws)[1], 1) : NULL;
+        DWORD aim = me && !IsBadReadPtr(me, 0x298) && *(DWORD *)me == 0x7197f8 ? *(DWORD *)(me + 0x294) : 999;
+        for (k = 0; k < N_SLOT && !n; k++) if (g_raGuid[k] && g_raGuid[k] == aim) n = ra_delete(k);
+        snprintf(g_msg, sizeof g_msg, n ? "Aliado borrado" : aim == 999 ? "No apuntas a nadie" : "Ese es del mapa: no se borra");
+    } else {
+        int last = -1;
+        for (k = 0; k < N_SLOT; k++) {
+            if (what == 4) n += ra_delete(k);
+            else if (ra_mine(k) && (last < 0 || g_raSeq[k] > g_raSeq[last])) last = k;
+        }
+        if (last >= 0) n = ra_delete(last);
+        snprintf(g_msg, sizeof g_msg, n ? "Aliados borrados: %d" : "No hay aliados creados por ti", n);
+    }
+    menu_refresh();
+}
+/* Seguir de verdad: estado 5 de la IA (HOSTAGE OR BEING ESCORTED), en el que se entra con 0x5cc690 despues de poner a
+ * quien sigue (+0x2f0). El juego revisa cada fotograma (0x5ccf10) si puede seguir y, si no, lo suelta (0x5cbe20) y lo pone
+ * en alerta; con +0x15c = 1 (companero armado, no rehen) solo lo suelta si muere el jugador. En ese estado va hasta el
+ * jugador cuando esta a mas de 4 m (0x5cc740) y no hace falta ser su unico acompanante (jugador+0x1ac). Si al ver
+ * enemigos pasa a alerta, se le deja pelear y vuelve al estado 5 cuando se aleja mas de 12 m o deja de estar en alerta. */
+static DWORD g_raBorn[N_SLOT], g_raDraw[N_SLOT], g_raEmpty[N_SLOT], g_raSide[N_SLOT];
+static int ent_pos(BYTE *o, float *p);
+static void npc_follow(BYTE *o, DWORD lead, DWORD born)
+{
+    DWORD st = *(DWORD *)(o + 0x2f8);
+    BYTE *me;
+    float a[3], b[3], d;
+    if (GetTickCount() - born < 1000) return;   /* recien creado: que termine de prepararse */
+    if (lead == 999) {
+        if (st == 5 && o[0x15c]) { ((void (__thiscall *)(void *))0x5cbe20)(o); o[0x15c] = 0; }
+        return;
+    }
+    me = ((BYTE *(__thiscall *)(void *, DWORD, int))0x464d00)((void *)0x75a4e4, lead, 1);
+    if (!me || !ent_pos(me, a) || !ent_pos(o, b) || !npc_hp(me) || *npc_hp(me) <= 0.f) return;
+    d = (a[0] - b[0]) * (a[0] - b[0]) + (a[2] - b[2]) * (a[2] - b[2]);
+    if (st == 5 && *(DWORD *)(o + 0x2f0) == lead) return;
+    if (st == 2 && d < 12.f * 12.f) return;
+    o[0x15c] = 1;
+    *(DWORD *)(o + 0x2f0) = lead;
+    ((void (__thiscall *)(void *))0x5cc690)(o);
+}
+/* NPC del nivel a los que se pide seguir al jugador o dejar de hacerlo (menu Aliados): lo hace el hilo del juego */
+#define N_FOL 16
+static struct { volatile DWORD guid; DWORD lead; } g_fol[N_FOL];
+static int fol_set(BYTE *o, DWORD lead)
+{
+    DWORD guid = *(DWORD *)(o + 0x324);
+    int i, k = -1;
+    for (i = 0; i < N_SLOT; i++) if (g_raGuid[i] == guid && ra_mine(i)) { g_raLead[i] = lead; return 1; }   /* uno creado */
+    for (i = 0; i < N_FOL; i++) {
+        if (g_fol[i].guid == guid) { k = i; break; }
+        if (!g_fol[i].guid && k < 0) k = i;
+    }
+    if (k < 0) return 0;
+    g_fol[k].lead = lead; g_fol[k].guid = guid;
+    return 1;
+}
+static void fol_tick(void)
+{
+    int i;
+    for (i = 0; i < N_FOL; i++) {
+        BYTE *o = g_fol[i].guid ? npc_by_guid(g_fol[i].guid) : NULL;
+        float *hp;
+        if (!g_fol[i].guid) continue;
+        if (!o || !(hp = npc_hp(o)) || *hp <= 0.f) { g_fol[i].guid = 0; continue; }
+        npc_follow(o, g_fol[i].lead, 0);
+        if (g_fol[i].lead == 999) logr("NPC %d: deja de seguir", g_fol[i].guid);
+        if (g_fol[i].lead == 999) g_fol[i].guid = 0;
+    }
+}
+/* cada 0,2 s: vida de los creados (inmortales = 100000, que ningun golpe agota; si no, 100 como todos) y a quien siguen */
+/* distancia minima para atacar vehiculos con lanzacohetes. El juego los descarta como blanco a menos de 20 m (0x5b419f) y
+ * no saca el arma a menos de 25 (0x5d130f); con aliados creados se acorta a 12. Son valores compartidos con otras cosas,
+ * asi que se cambia a donde apuntan las dos instrucciones, no el valor */
+static float g_vehNear = 20.f, g_vehFar = 25.f;
+static void veh_init(void)
+{
+    static const struct { DWORD at, old; float *v; } h[2] = {{0x5b419f, 0x6fb2e4, &g_vehNear}, {0x5d130f, 0x7039b8, &g_vehFar}};
+    int i;
+    for (i = 0; i < 2; i++) {
+        BYTE *c = (BYTE *)h[i].at;
+        DWORD old;
+        if (IsBadReadPtr(c, 6) || c[0] != 0xd8 || c[1] != 0x1d || *(DWORD *)(c + 2) != h[i].old) { logr("vehiculos: no coincide %x", h[i].at); continue; }
+        VirtualProtect(c, 6, PAGE_EXECUTE_READWRITE, &old);
+        *(DWORD *)(c + 2) = (DWORD)h[i].v;
+        VirtualProtect(c, 6, old, &old);
+        FlushInstructionCache(GetCurrentProcess(), c, 6);
+    }
+}
+static int ent_pos(BYTE *o, float *p);
+/* OJO: en este motor la Y crece hacia ABAJO (los pies en y, la cabeza en y - 1,8; la gravedad suma).
+ * Rayo del juego 0x61e3f0(rayo, objetivo, modo): origen +0, direccion unitaria +0xc, id ignorado +0x18, largo +0x1c;
+ * resultado +0 = distancia. Modo 1 = escenario y cosas que tapan la vista (no personas); 0 = todo.
+ * Devuelve la distancia al primer choque, o "len" si no hay ninguno. Solo en el hilo del juego */
+static int g_rays;
+static float ray_dist(float x, float y, float z, float dx, float dy, float dz, float len, int mode)
+{
+    union { float f[16]; DWORD u[16]; } r;
+    BYTE *q;
+    float l = sqrtf(dx * dx + dy * dy + dz * dz), d;
+    if (!(l > 1e-4f)) return len;
+    memset(&r, 0, sizeof r);
+    r.f[0] = x; r.f[1] = y; r.f[2] = z;
+    r.f[3] = dx / l; r.f[4] = dy / l; r.f[5] = dz / l;
+    r.u[6] = 999; r.f[7] = len;
+    g_rays++;
+    q = ((BYTE *(__cdecl *)(void *, DWORD, int))0x61e3f0)(&r, 999, mode);
+    d = q ? *(float *)q : len;
+    return d >= 0.f && d < len ? d : len;
+}
+/* posiciones de todo lo que ocupa sitio: jugadores, NPC y vehiculos (tabla 0x75a354) y los recien creados */
+#define N_OCC 1500
+static struct { float p[3], r; } g_occ[N_OCC];
+static int g_occN;
+static struct { float p[3]; DWORD t; } g_new[64];
+static int g_newN;
+static void occ_scan(void)
+{
+    DWORD *list = (DWORD *)0x75a354, **bk;
+    int b, n, k;
+    g_occN = 0;
+    if (!IsBadReadPtr(list, 8) && (bk = (DWORD **)list[0]) && (n = (int)list[1]) > 0 && n <= 100000 && !IsBadReadPtr(bk, n * 4))
+        for (b = 0; b < n; b++) {
+            DWORD *node;
+            for (node = bk[b]; node && !IsBadReadPtr(node, 12); node = (DWORD *)node[2]) {
+                BYTE *o = (BYTE *)node[0];
+                if (g_occN >= N_OCC || !o || IsBadReadPtr(o, 0x20) || !ent_pos(o, g_occ[g_occN].p)) continue;
+                g_occ[g_occN++].r = *(DWORD *)o == 0x7174b0 || *(DWORD *)o == 0x714408 ? 4.5f : 1.1f;
+            }
+        }
+    for (k = 0; k < 64; k++)
+        if (g_new[k].t && GetTickCount() - g_new[k].t < 2000 && g_occN < N_OCC) {
+            memcpy(g_occ[g_occN].p, g_new[k].p, 12); g_occ[g_occN++].r = 1.1f;
+        }
+}
+static int occ_free(float x, float y, float z)
+{
+    int k;
+    for (k = 0; k < g_occN; k++) {
+        float dx = x - g_occ[k].p[0], dz = z - g_occ[k].p[2], dy = y - g_occ[k].p[1];
+        if (dx * dx + dz * dz < g_occ[k].r * g_occ[k].r && dy < 2.f && dy > -2.f) return 0;
+    }
+    return 1;
+}
+/* cabe un cuerpo de pie en (x, z)? Suelo firme (centro y cuatro puntos, casi al mismo nivel), sin nada a menos de 0,5 m a
+ * tres alturas y con techo de sobra. Devuelve la y de los pies en *out */
+static int body_fits(float x, float y, float z, float *out)
+{
+    static const float off[5][2] = {{0, 0}, {0.28f, 0}, {-0.28f, 0}, {0, 0.28f}, {0, -0.28f}}, hs[3] = {0.45f, 1.f, 1.6f};
+    float top = 0.f, g0 = 0.f, g, d;
+    int k, h;
+    for (k = 0; k < 5; k++) {
+        d = ray_dist(x + off[k][0], y - 1.2f, z + off[k][1], 0.f, 1.f, 0.f, 2.6f, 0);
+        if (d >= 2.59f || d < 0.1f) return 0;   /* sin suelo, o el rayo nace dentro de algo */
+        g = y - 1.2f + d;
+        if (!k) top = g0 = g;
+        if (g - g0 > 0.35f || g0 - g > 0.35f) return 0;
+        if (g < top) top = g;   /* el punto mas alto */
+    }
+    if (ray_dist(x, top - 0.3f, z, 0.f, -1.f, 0.f, 1.7f, 0) < 1.69f) return 0;
+    for (h = 0; h < 3; h++)
+        for (k = 0; k < 8; k++)
+            if (ray_dist(x, top - hs[h], z, cosf(k * 0.7854f), 0.f, sinf(k * 0.7854f), 0.5f, 0) < 0.49f) return 0;
+    *out = top - 0.04f;
+    return 1;
+}
+/* sitio para un aliado: anillos cada 1,2 m desde 2 m, primero a los lados, luego atras y delante; libre, a la vista del
+ * jugador (sin pared en medio) y donde quepa entero. "rx, rz": la derecha del jugador. 0 = no hay sitio */
+static int ra_place(const float *me, float rx, float rz, float *out)
+{
+    int ring;
+    occ_scan();
+    g_rays = 0;
+    for (ring = 0; ring < 24; ring++) {
+        float rad = 2.f + 1.2f * ring;
+        int n = (int)(6.2832f * rad / 1.2f), k;
+        for (k = 0; k < n; k++) {
+            /* 0 y 1 = los lados; despues se van abriendo hacia atras y hacia delante */
+            float ang = (float)(k / 4) * (6.2832f / n), c = cosf(ang) * rad, sn = sinf(ang) * rad, x, z, dx, dz;
+            if (k / 4 > n / 4) break;
+            if (k & 1) c = -c;
+            if (!(k & 2)) sn = -sn;   /* detras primero */
+            dx = rx * c - rz * sn; dz = rz * c + rx * sn;
+            x = me[0] + dx; z = me[2] + dz;
+            if (!occ_free(x, me[1], z)) continue;
+            if (g_rays > 4000) return 0;
+            if (ray_dist(me[0], me[1] - 1.4f, me[2], dx, 0.f, dz, rad, 1) < rad - 0.01f) continue;
+            if (ray_dist(me[0], me[1] - 0.6f, me[2], dx, 0.f, dz, rad, 1) < rad - 0.01f) continue;
+            if (!body_fits(x, me[1], z, &out[1])) continue;
+            out[0] = x; out[2] = z;
+            return 1;
+        }
+    }
+    return 0;
+}
+/* los que quedan metidos unos en otros (menos de 0,56 m entre centros; cada uno mide 0,3 de radio) no se pueden mover: se
+ * separan poco a poco, sin meterlos en una pared. Tambien se apartan del jugador */
+static void ra_unstick(BYTE **nd, int n, int np)   /* los "np" primeros son jugadores: no se mueven */
+{
+    int i, j, moved = 0;
+    for (i = np; i < n && moved < 60; i++)
+        for (j = 0; j < i; j++) {
+            float *a = (float *)(nd[j] + 8), *b = (float *)(nd[i] + 8), dx = b[0] - a[0], dz = b[2] - a[2], d, st, to[3];
+            if (dx > 0.56f || dx < -0.56f || dz > 0.56f || dz < -0.56f || b[1] - a[1] > 1.2f || a[1] - b[1] > 1.2f) continue;
+            d = sqrtf(dx * dx + dz * dz);
+            if (d >= 0.56f) continue;
+            if (d < 0.02f) { dx = cosf(i * 2.4f); dz = sinf(i * 2.4f); } else { dx /= d; dz /= d; }
+            st = 0.64f - d; if (st > 0.2f) st = 0.2f;
+            if (ray_dist(b[0], b[1] - 0.8f, b[2], dx, 0.f, dz, 0.8f, 1) < st + 0.4f) {   /* pared: por el lado */
+                float t = dx; dx = -dz; dz = t;
+                if (ray_dist(b[0], b[1] - 0.8f, b[2], dx, 0.f, dz, 0.8f, 1) < st + 0.4f) continue;
+            }
+            to[0] = b[0] + dx * st; to[1] = b[1]; to[2] = b[2] + dz * st;
+            ((void (__thiscall *)(void *, float *))0x40dae0)(nd[i], to);
+            moved++;
+            break;
+        }
+}
+/* a un inmortal un canonazo lo puede meter bajo el suelo, y entonces cae para siempre (la Y crece hacia abajo; velocidad
+ * vertical en +0x68 del cuerpo fisico): se le devuelve junto al jugador, quieto */
+static void ra_land(BYTE *o, int i)
+{
+    BYTE *vb = *(BYTE **)(o + 4), *nd, *me = body_of_player(sel_player());
+    float to[3], p[3];
+    if (!me || !vb || IsBadReadPtr(vb, 12)) return;
+    nd = *(BYTE **)(o + *(int *)(vb + 8) + 0x10);
+    if (!nd || IsBadWritePtr(nd, 0x70) || *(DWORD *)nd != 0x738318) return;
+    if (!(*(float *)(nd + 0xc) > *(float *)(me + 0xc) + 8.f) || !(*(float *)(nd + 0x68) > 12.f)) return;
+    memcpy(p, me + 8, 12);
+    if (!ra_place(p, 1.f, 0.f, to)) return;   /* ya habra sitio en la siguiente vuelta */
+    memset(nd + 0x54, 0, 0x1c);
+    ((void (__thiscall *)(void *, float *))0x40dae0)(nd, to);
+    logr("aliado: caia al vacio y se le devuelve, guid %d", g_raGuid[i]);
+}
+static BYTE *body_of(BYTE *ai);
+static void ra_tick(void)
+{
+    static DWORD last;
+    DWORD now = GetTickCount();
+    static BYTE *nd[N_SLOT + 2];
+    int i, any = 0, nn = 0, np;
+    if (now - last < 200) return;
+    last = now;
+    fol_tick();
+    for (i = 0; i < 2; i++) { BYTE *b = body_of_player(i); if (b && !IsBadWritePtr(b, 0x70)) nd[nn++] = b; }
+    np = nn;
+    for (i = 0; i < N_SLOT; i++) {
+        BYTE *o = ra_mine(i);
+        float *hp;
+        if (!o || !(hp = npc_hp(o)) || *hp <= 0.f) continue;
+        any = 1;
+        ra_land(o, i);
+        {
+            BYTE *vb = *(BYTE **)(o + 4), *b = *(BYTE **)(o + *(int *)(vb + 8) + 0x10);
+            if (b && !IsBadWritePtr(b, 0x70) && *(DWORD *)b == 0x738318) nd[nn++] = b;
+        }
+        /* equipo 1 en la IA (+8) y en el cuerpo (+0x10): los civiles nacen neutrales */
+        if (*(int *)(o + 8) != 1) { logr("aliado: del equipo %d al 1", *(int *)(o + 8)); *(int *)(o + 8) = 1; }
+        if (now - g_raBorn[i] < 5000 || g_raSide[i] != g_raGuid[i]) {
+            BYTE *bd = body_of(o);
+            if (bd) { *(int *)(bd + 0x10) = 1; if (now - g_raBorn[i] >= 1000) g_raSide[i] = g_raGuid[i]; }
+        }
+        {
+            int aim = g_raAim;
+            BYTE *w = *(BYTE **)(o + 0x1e8);
+            int rocket = w && !IsBadReadPtr(w, 0xc0) && *(DWORD *)w == 0x70e028 && *(WORD *)(w + 0xc + 29 * 2);
+            *(int *)(o + 0xd4) = aim > 3 ? 3 : aim;   /* el juego solo conoce 0..3; la 4 la completa hkSpread */
+            memcpy(o + 0xc0, g_aimMiss[aim], sizeof g_aimMiss[aim]);
+            *(int *)(o + 0xd8) = aim >= 3 ? 130 : 100;
+            /* vista: 90 m * raiz(+0xdc / 100) (0x5b51c3); con 1600 ven a 360 m */
+            *(int *)(o + 0xdc) = aim >= 3 || rocket ? 1600 : 100;
+        }
+        if (g_raImmortal) *hp = 100000.f;
+        else if (*hp > 100.f) *hp = 100.f;
+        /* Panzerschreck: la IA (0x5d1330) solo lo elige con cohetes (tipo 38, 0x511720(29)) y a mas de 40 m, o 25 si es un
+         * vehiculo; mas cerca se queda con las manos vacias. Se le repone municion y, si no tiene nada en la mano, se le
+         * hace empunarlo con lo mismo que usa la IA: 0x519730(sistema de armas, tipo, 0) */
+        {
+            BYTE *ws = *(BYTE **)(o + 0x1e8);
+            if (ws && !IsBadWritePtr(ws, 0xc0) && *(DWORD *)ws == 0x70e028 && *(WORD *)(ws + 0xc + 29 * 2)
+                && GetTickCount() - g_raBorn[i] > 1500) {
+                if (*(WORD *)(ws + 0xc + 38 * 2) < 20) *(WORD *)(ws + 0xc + 38 * 2) = 99;
+                /* el arma se recarga sola en unos 3 s (0x5162a0). Esto es solo un respaldo: si a los 4 s sigue
+                 * vacia, se le pone otro cohete: +0x18 cargados, +0x14 estado (5 vacia, 0 lista) */
+                {
+                    int h, empty = 0;
+                    for (h = 0; h < 2; h++) {
+                        BYTE *q = *(BYTE **)(ws + 0x60 + 4 * h);
+                        if (!q || IsBadWritePtr(q, 0x20) || *(DWORD *)q != 0x70baa0 || *(int *)(q + 0xc) != 29 || *(int *)(q + 0x18) > 0) continue;
+                        empty = 1;
+                        if (!g_raEmpty[i]) { g_raEmpty[i] = now | 1; break; }
+                        if (now - g_raEmpty[i] < 4000) break;
+                        *(int *)(q + 0x18) = 1;
+                        if (*(int *)(q + 0x14) == 5) { *(int *)(q + 0x14) = 0; *(float *)(q + 0x1c) = 0.f; }
+                        if (*(WORD *)(ws + 0xc + 38 * 2)) --*(WORD *)(ws + 0xc + 38 * 2);
+                        logr("aliado: Panzerschreck recargado, guid %d", g_raGuid[i]);
+                        empty = 0;
+                        break;
+                    }
+                    if (!empty) g_raEmpty[i] = 0;
+                }
+                if (((int (__thiscall *)(void *, int))0x513f90)(ws + 0x5c, 2) == 35 && now - g_raDraw[i] > 1500) {
+                    g_raDraw[i] = now;
+                    ((void (__thiscall *)(void *, int, int))0x519730)(ws, 29, 0);
+                }
+            }
+        }
+        npc_follow(o, g_raLead[i], g_raBorn[i]);
+    }
+    ra_unstick(nd, nn, np);
+    g_vehNear = any ? 12.f : 20.f; g_vehFar = any ? 12.f : 25.f;
+}
+static void ra_init(void)
+{
+    char p[MAX_PATH];
+    FILE *f;
+    snprintf(p, sizeof p, "%sresearch\\modelos\\aliado.ent", g_dir);
+    f = fopen(p, "rb");
+    if (!f) return;
+    g_raTplOk = fread(g_raTpl, 1, sizeof g_raTpl, f) == sizeof g_raTpl && !memcmp(g_raTpl, "ENTI", 4)
+             && *(DWORD *)(g_raTpl + 4) == 804 && *(WORD *)(g_raTpl + 20) == 0x8001 && *(DWORD *)(g_raTpl + 24) == 3;
+    fclose(f);
+}
+/* Punteria "imposible" y Panzerschreck de los aliados creados:
+ * - 0x51ae60 (tabla 0x70e028 +0x50) da la dispersion de cada disparo de un NPC; a los nuestros con la 4 se les da casi 0.
+ * - 0x5ca9b4: solo para lanzacohetes, antes de disparar pide turno (0x5b5990) para comprobar que nada tapa el tiro. A los
+ *   nuestros no les hace falta turno, pero no disparan si el blanco esta a menos de 20 m (12 si es un vehiculo).
+ * - 0x51a549: el juego compensa la caida del cohete, pero solo hasta unos 170 m; se sube a unos 465 */
+static int ra_index(int guid)
+{
+    int i;
+    if (guid) for (i = 0; i < N_SLOT; i++) if (g_raGuid[i] == guid) return i;
+    return -1;
+}
+static float __thiscall hkSpread(BYTE *ws, float a)
+{
+    if (g_raAim == 4 && ra_index(*(int *)(ws + 4)) >= 0) return 0.0002f;
+    return ((float (__thiscall *)(BYTE *, float))0x51ae60)(ws, a);
+}
+static int __cdecl hkRocketGate(int guid)
+{
+    int i = ra_index(guid);
+    BYTE *o = i >= 0 ? ra_mine(i) : NULL;
+    if (o) {
+        BYTE *vb = *(BYTE **)(o + 4), *b = *(BYTE **)(o + *(int *)(vb + 8) + 0x10), *dir = *(BYTE **)(o + 0x1ec), *m, *t;
+        if (b && !IsBadReadPtr(b, 0x20) && dir && !IsBadReadPtr(dir, 0x300) && (m = *(BYTE **)(dir + 0x2f8)) && !IsBadReadPtr(m, 0x24)) {
+            float *p = (float *)(b + 8), *q = (float *)(m + 0xc), dx = p[0] - q[0], dy = p[1] - q[1], dz = p[2] - q[2], min = 20.f;
+            t = ((BYTE *(__thiscall *)(void *, int, int))0x464d00)((void *)0x75a354, *(int *)m, 1);
+            if (t && ((char (__thiscall *)(void *))(*(void ***)t)[0x2c / 4])(t)) min = 12.f;
+            return dx * dx + dy * dy + dz * dz >= min * min;
+        }
+    }
+    return ((char (__cdecl *)(int))0x5b5990)(guid) != 0;
+}
+static float g_rocketSin = 0.95f;
+static void rocket_init(void)
+{
+    BYTE *c = (BYTE *)0x5ca9b4, *f = (BYTE *)0x51a549, *k = (BYTE *)0x51a556;
+    DWORD *v = (DWORD *)(0x70e028 + 0x50), old;
+    if (!IsBadReadPtr(c, 5) && c[0] == 0xe8 && (DWORD)(c + 5) + *(DWORD *)(c + 1) == 0x5b5990) {
+        VirtualProtect(c, 5, PAGE_EXECUTE_READWRITE, &old);
+        *(DWORD *)(c + 1) = (DWORD)hkRocketGate - (DWORD)(c + 5);
+        VirtualProtect(c, 5, old, &old);
+        FlushInstructionCache(GetCurrentProcess(), c, 5);
+    } else logr("cohetes: no coincide %x", 0x5ca9b4);
+    if (!IsBadReadPtr(f, 0x20) && f[0] == 0xd8 && f[1] == 0x1d && *(DWORD *)(f + 2) == 0x70dc74 && *(DWORD *)(k + 4) == 0x3eaf1aa0) {
+        VirtualProtect(f, 0x20, PAGE_EXECUTE_READWRITE, &old);
+        *(DWORD *)(f + 2) = (DWORD)&g_rocketSin;
+        *(float *)(k + 4) = g_rocketSin;
+        VirtualProtect(f, 0x20, old, &old);
+        FlushInstructionCache(GetCurrentProcess(), f, 0x20);
+    } else logr("cohetes: no coincide %x", 0x51a549);
+    if (!IsBadReadPtr(v, 4) && *v == 0x51ae60) {
+        VirtualProtect(v, 4, PAGE_READWRITE, &old);
+        *v = (DWORD)hkSpread;
+        VirtualProtect(v, 4, old, &old);
+    } else logr("punteria: no coincide %x", 0x70e078);
+}
+/* Los que siguen al jugador (0x5cc740, tambien los que se escoltan por mision) piden siempre la marcha 2 (trote) y copian
+ * su postura. Velocidades en 0x75a97c[marcha * 3 + postura], en m/s de pie / agachado / tumbado: 2 = 3,6 / 3 / 1, 3 = 4 / 3,4 / 1,
+ * 4 = 5,9 / 4,5 / 1. Aqui: a mas de 6 m corren de pie; mas cerca van a la 3 y, si el jugador se agacha, se agachan.
+ * Peticion de camino (0x5d6160): +0 marcha, +4 postura, +0xc destino. [Seguir] Correr=0 lo deja como el original */
+static int g_followRun = 1;
+static int __thiscall hkFollowPath(BYTE *dir, int *req)
+{
+    BYTE *o = *(BYTE **)(dir + 0x3c), *b = o ? *(BYTE **)(o + *(int *)(*(BYTE **)(o + 4) + 8) + 0x10) : NULL;
+    if (g_followRun && b) {
+        float *p = (float *)(b + 8), *q = (float *)(req + 3), dx = p[0] - q[0], dy = p[1] - q[1], dz = p[2] - q[2];
+        if (dx * dx + dy * dy + dz * dz > 36.f) { req[0] = 4; req[1] = 0; }
+        else { req[0] = 3; if (req[1] > 1) req[1] = 1; }
+    }
+    return ((int (__thiscall *)(BYTE *, int *))0x5d6160)(dir, req);
+}
+/* 0x5d712e: con menos de 100 de vida el juego los mueve a la mitad de velocidad; a los que siguen a alguien (+0x2f0 distinto de
+ * 999) no. Entra con eax = IA y ecx = desplazamiento del cuerpo; hay que dejar hecha la comparacion de la FPU */
+static int g_noLimp __attribute__((used)) = 0;
+static const float g_full __attribute__((used)) = 100.f;
+void hkLimp(void);
+__asm__(".globl _hkLimp\n_hkLimp:\n"
+        "cmpl $999, 0x2f0(%eax)\n je 1f\n cmpl $0, _g_noLimp\n je 1f\n"
+        "flds _g_full\n jmp 2f\n"
+        "1: flds 0x30(%ecx,%eax)\n"
+        "2: fcomps 0x702120\n ret\n");
+static void follow_init(void)
+{
+    static const BYTE limp[10] = {0xd9, 0x44, 0x01, 0x30, 0xd8, 0x1d, 0x20, 0x21, 0x70, 0x00};
+    BYTE *l = (BYTE *)0x5d712e;
+    static const DWORD at[2] = {0x5cc97f, 0x5cc9ee};
+    int i;
+    for (i = 0; i < 2; i++) {
+        BYTE *c = (BYTE *)at[i];
+        DWORD old;
+        if (IsBadReadPtr(c, 5) || c[0] != 0xe8 || (DWORD)(c + 5) + *(DWORD *)(c + 1) != 0x5d6160) { logr("seguir: no coincide %x", at[i]); continue; }
+        VirtualProtect(c, 5, PAGE_EXECUTE_READWRITE, &old);
+        *(DWORD *)(c + 1) = (DWORD)hkFollowPath - (DWORD)(c + 5);
+        VirtualProtect(c, 5, old, &old);
+        FlushInstructionCache(GetCurrentProcess(), c, 5);
+    }
+    g_noLimp = g_followRun;
+    if (IsBadReadPtr(l, 10) || memcmp(l, limp, 10)) logr("seguir: no coincide %x", 0x5d712e);
+    else {
+        DWORD old;
+        VirtualProtect(l, 10, PAGE_EXECUTE_READWRITE, &old);
+        l[0] = 0xe8;
+        *(DWORD *)(l + 1) = (DWORD)hkLimp - (DWORD)(l + 5);
+        memset(l + 5, 0x90, 5);
+        VirtualProtect(l, 10, old, &old);
+        FlushInstructionCache(GetCurrentProcess(), l, 10);
+    }
+}
+/* prueba local en el coop en red (modo 4 en 0x7e33b0): [Red] Aliados=1 en el ini. Solo crea el anfitrion (0x804a14 =
+ * servidor activo): los NPC son del servidor y a los demas les llega el cuerpo por la red. Los otros jugadores necesitan
+ * los mismos modelos cargados */
+static int g_netAllies;
+static int net_coop(void) { return g_netAllies && *(DWORD *)0x7e33b0 == 4; }
+static void ra_action(int what)
+{
+    int i = sel_player(), k, n = 0, five = what >= 13 && what <= 15;   /* un grupo entero, con la misma arma */
+    int g0 = what == 14 ? N_FIVE : 0, gn = what == 15 ? N_RA : what == 14 ? N_OSS : N_FIVE;   /* 15 = todos */
+    void *ws = cur_wsys();
+    if (five) what = 0;
+    if (what == 1 || what == 2) { snprintf(g_msg, sizeof g_msg, "Cambia con izquierda / derecha"); return; }
+    if (what == 3) { g_raFollow = !g_raFollow; snprintf(g_msg, sizeof g_msg, g_raFollow ? "Te seguiran al aparecer" : "Apareceran quietos"); return; }
+    if (what >= 10) { snprintf(g_msg, sizeof g_msg, "Cambia con izquierda / derecha"); return; }
+    if (what == 6) { g_raImmortal = !g_raImmortal; snprintf(g_msg, sizeof g_msg, g_raImmortal ? "Aliados inmortales" : "Los aliados pueden morir"); return; }
+    if (!ws || !local_at(i) || !body_of_player(i)) { snprintf(g_msg, sizeof g_msg, "Aun no hay jugador: entra en una mision"); return; }
+    if (what >= 7) {
+        __sync_lock_test_and_set(&g_raDel, what == 7 ? 1 + i : what - 5);
+        snprintf(g_msg, sizeof g_msg, "Borrando..."); return;
+    }
+    if (what >= 4) {
+        for (k = 0; k < N_SLOT; k++) {
+            BYTE *o = ra_mine(k);
+            if (o) { g_raLead[k] = what == 4 ? ((DWORD *)ws)[1] : 999; n++; }
+        }
+        snprintf(g_msg, sizeof g_msg, what == 4 ? "%d aliados te siguen" : "%d aliados dejan de seguirte", n);
+        return;
+    }
+    if (((PFN_CHEAT)0x60d650)()) {
+        if (!net_coop()) { snprintf(g_msg, sizeof g_msg, "En red solo en el coop ([Red] Aliados=1)"); return; }
+        if (!*(BYTE *)0x804a14) { snprintf(g_msg, sizeof g_msg, "En red solo los crea el anfitrion"); return; }
+    }
+    if (!g_raTplOk || !g_oPlayerUpd) { snprintf(g_msg, sizeof g_msg, "Falta aliado.ent (extraer_modelos.exe @aliado)"); return; }
+    for (k = 0; k < N_RA; k++)
+        if ((five ? k >= g0 && k < g0 + gn : g_raSel == k) && !((void *(__cdecl *)(const char *))0x42fb50)(g_ra[k].skin)) {
+            snprintf(g_msg, sizeof g_msg, "Falta el modelo %s (Extra= en el ini)", g_ra[k].skin); return;
+        }
+    if (ra_alive() >= g_raMax) { snprintf(g_msg, sizeof g_msg, "Ya hay %d aliados creados", g_raMax); return; }
+    n = five ? gn * g_raBatch : g_raBatch;   /* los 5 distintos: tantos grupos como "Cuantos de golpe" */
+    for (k = 0; k < n && g_raQin[i] - g_raQout[i] < N_REQ; k++) {
+        g_raQ[i][g_raQin[i] % N_REQ] = (WORD)((five ? g0 + k % gn : g_raSel) | g_rawSel << 8);
+        __sync_fetch_and_add(&g_raQin[i], 1);
+    }
+    logr(five ? "menu: pedidos %d aliados (grupo)" : "menu: pedidos %d aliados", n);
+    snprintf(g_msg, sizeof g_msg, "%d x %s con %s (habia %d)", n, five ? (gn == N_RA ? "aliados" : g0 ? "agentes OSS" : "RA distintos") : g_ra[g_raSel].label, g_raw[g_rawSel].label, ra_alive());
+}
+static void ra_apply(BYTE *p)
+{
+    static BYTE buf[804 + 64];
+    int i;
+    for (i = 0; i < 2; i++) {
+        BYTE *nd, *ptr, *o;
+        const float *m;
+        int who, raw;
+        float x, y, z, l, a;
+        DWORD guid;
+        void *ws;
+        char msg[256];
+        if (g_raQout[i] == g_raQin[i] || local_at(i) != p) continue;
+        if (ra_alive() >= g_raMax) { __sync_lock_test_and_set(&g_raQout[i], g_raQin[i]); continue; }
+        who = g_raQ[i][g_raQout[i] % N_REQ]; raw = who >> 8; who &= 0xff;
+        __sync_fetch_and_add(&g_raQout[i], 1);   /* uno por fotograma */
+        nd = body_of_player(i); ws = wsys_of(i);
+        if (!nd || !ws || IsBadReadPtr(nd, 0x38) || !*(void **)0x78150c) continue;
+        /* matriz de giro en +0x14, por columnas: derecha (0,3,6), arriba (1,4,7), delante (2,5,8) */
+        m = (const float *)(nd + 0x14);
+        l = sqrtf(m[0] * m[0] + m[6] * m[6]);
+        if (!(l > 0.1f)) continue;
+        {
+            float me[3], to[3];
+            memcpy(me, nd + 8, 12);
+            if (!ra_place(me, m[0] / l, m[6] / l, to)) { logr("aliado: no hay sitio libre cerca (%d creados)", g_raCount); snprintf(g_msg, sizeof g_msg, "No hay sitio libre cerca"); continue; }
+            x = to[0]; y = to[1]; z = to[2];
+            memcpy(g_new[g_newN % 64].p, to, 12); g_new[g_newN++ % 64].t = GetTickCount();
+        }
+        a = atan2f(m[2], m[8]) * 0.5f;
+        guid = ((DWORD (__cdecl *)(void))0x456330)();
+        memcpy(buf, g_raTpl, 804); memset(buf + 804, 0, 64);
+        *(DWORD *)(buf + 16) = *(DWORD *)(buf + 168) = *(DWORD *)(buf + 612) = guid;
+        *(WORD *)(buf + 196) = (WORD)g_ra[who].t;
+        memset(buf + 216, 0, 44);   /* accesorios: gorro, espalda, bolsas... (los de la resistencia no llevan gorro) */
+        *(DWORD *)(buf + g_raw[raw].at) = g_raw[raw].show;
+        buf[384] = (BYTE)g_raw[raw].t;
+        *(DWORD *)(buf + 408) = (DWORD)g_raw[raw].t << 16 | 1;
+        *(DWORD *)(buf + 420) = (DWORD)g_raw[raw].ammo << 16 | g_raw[raw].n;
+        *(WORD *)(buf + 456) = (WORD)(5000 + g_raCount % 50000);
+        *(DWORD *)(buf + 700) = 0;
+        *(DWORD *)(buf + 716) = 999;
+        *(float *)(buf + 728) = x; *(float *)(buf + 732) = y; *(float *)(buf + 736) = z;
+        *(float *)(buf + 740) = 0.f; *(float *)(buf + 744) = sinf(a); *(float *)(buf + 748) = 0.f; *(float *)(buf + 752) = cosf(a);
+        snprintf(msg, sizeof msg, "aliado: creando guid %%d tipo %d arma %d en (%.1f %.1f %.1f)", g_ra[who].t, g_raw[raw].t, x, y, z);
+        logr(msg, guid);
+        if (net_coop()) logr("aliado: en red, anfitrion %d", *(BYTE *)0x804a14);
+        ptr = buf + 24;
+        ((void (__cdecl *)(DWORD, BYTE **))0x5a3660)(guid, &ptr);
+        {
+            int k, slot = -1;
+            for (k = 0; k < N_SLOT && slot < 0; k++) if (!ra_mine(k)) slot = k;
+            if (slot >= 0) {
+                g_raBorn[slot] = GetTickCount(); g_raDraw[slot] = 0;
+                g_raType[slot] = g_ra[who].t; g_raObj[slot] = npc_by_guid(guid);
+                g_raLead[slot] = g_raFollow ? ((DWORD *)ws)[1] : 999;
+                g_raSeq[slot] = g_raCount;
+                g_raGuid[slot] = guid;
+            }
+            g_raCount++;
+        }
+        o = npc_by_guid(guid);
+        snprintf(msg, sizeof msg, "aliado: NPC %p, leidos %%d de 804 bytes, van %d vivos", o, ra_alive());
+        logr(msg, (int)(ptr - buf));
+        if (!o) snprintf(g_msg, sizeof g_msg, "El juego no creo al aliado (ver el registro)");
+    }
+}
+static void ra_value(int sub, char *out, int n)
+{
+    if (sub == -61) snprintf(out, n, "< %s >", g_ra[g_raSel].label);
+    else if (sub == -62) snprintf(out, n, "< %s >", g_raw[g_rawSel].label);
+    else if (sub == -63) snprintf(out, n, "%s", g_raFollow ? "SI" : "NO");
+    else if (sub == -70) { if (g_raMax >= 1000) snprintf(out, n, "< sin limite >"); else snprintf(out, n, "< %d >", g_raMax); }
+    else if (sub == -71) snprintf(out, n, "< %d >", g_raBatch);
+    else if (sub == -73) snprintf(out, n, "%d", N_FIVE * g_raBatch);
+    else if (sub == -75) snprintf(out, n, "%d", N_RA * g_raBatch);
+    else if (sub == -74) snprintf(out, n, "%d", N_OSS * g_raBatch);
+    else if (sub == -72) snprintf(out, n, "< %s >", g_aimName[g_raAim]);
+    else if (sub == -66) snprintf(out, n, "%s", g_raImmortal ? "SI" : "NO");
+    else out[0] = 0;
+}
 __attribute__((used)) static void __cdecl player_upd(BYTE *p)
 {
     if (!local_ok(p)) return;
+    ra_apply(p);
+    ra_delete_tick();
+    ra_bodies_tick();
+    ra_tick();
     tp_apply(p);
     bits_apply(p);
     god_tick();
@@ -665,6 +1415,7 @@ static void drop_game(void)
 static void menu_select(void)
 {
     MENTRY *e = &g_menus[g_cur].e[g_sel[g_cur]];
+    if (e->sub <= 0 && net_block()) { snprintf(g_msg, sizeof g_msg, "El trainer no funciona en partidas online"); return; }
     if (e->sub > 0) { if (g_depth < 8) g_back[g_depth++] = g_cur; g_cur = e->sub; }
     else if (e->sub == -1) {
         static const int w[] = {7, 8, 9, 10, 11, 12, 15, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
@@ -674,6 +1425,7 @@ static void menu_select(void)
     } else if (e->sub == -2) {
         int t;
         for (t = 1; t <= 6; t++) give(t, 200, "menu municion");
+        give(38, 20, "menu municion");
         if (give_ok()) snprintf(g_msg, sizeof g_msg, "Municion llena (200 de cada tipo)");
     } else if (e->sub == -3) drop_held(1);
     else if (e->sub == -4) drop_game();
@@ -683,6 +1435,11 @@ static void menu_select(void)
     }
     else if (e->sub == -22) god_toggle();
     else if (e->sub == -23) player_toggle();
+    else if (e->sub == -24) {
+        g_names = !g_names;
+        snprintf(g_msg, sizeof g_msg, g_names ? "Nombre al apuntar: siempre" : "Nombre al apuntar: como en el juego");
+    }
+    else if (e->sub <= -60) { ra_action(-60 - e->sub); logr(g_msg, 0); }
     else if (e->sub <= -50) tp_action(-50 - e->sub);
     else if (e->sub <= -40) bit_toggle(-40 - e->sub, e->label);
     else if (e->sub <= -30) name_toggle(-30 - e->sub);
@@ -737,6 +1494,11 @@ static void menu_paint(HWND h)
         if (e->sub > 0) text(dc, 12, y, MW - 24, ROWH, ">", fg, DT_RIGHT);
         else if (e->sub == -21) text(dc, 12, y, MW - 24, ROWH, e->qty ? "SI" : "NO", on ? RGB(120, 18, 18) : RGB(200, 160, 60), DT_RIGHT);
         else if (e->sub == -22) text(dc, 12, y, MW - 24, ROWH, g_godOn[sel_player()] ? "SI" : "NO", on ? RGB(120, 18, 18) : RGB(200, 160, 60), DT_RIGHT);
+        else if (e->sub == -24) text(dc, 12, y, MW - 24, ROWH, g_names ? "SI" : "NO", on ? RGB(120, 18, 18) : RGB(200, 160, 60), DT_RIGHT);
+        else if (e->sub <= -60) {
+            ra_value(e->sub, buf, sizeof buf);
+            text(dc, 12, y, MW - 24, ROWH, buf, on ? RGB(120, 18, 18) : RGB(200, 160, 60), DT_RIGHT);
+        }
         else if (e->sub <= -50) ;
         else if (e->sub <= -30) text(dc, 12, y, MW - 24, ROWH, (e->sub <= -40 ? bit_on(-40 - e->sub) : g_nameOn[-30 - e->sub]) ? "SI" : "NO",
                                      on ? RGB(120, 18, 18) : RGB(200, 160, 60), DT_RIGHT);
@@ -852,8 +1614,33 @@ static DWORD WINAPI menu_thread(LPVOID p)
                 snprintf(g_msg, sizeof g_msg, "Los aliados seran de tipo %d", e->qty);
                 redraw = 1;
             }
+            if ((lf || rt) && e->sub == -61) { g_raSel = (g_raSel + (rt ? 1 : N_RA - 1)) % N_RA; redraw = 1; }
+            if ((lf || rt) && e->sub == -62) { g_rawSel = (g_rawSel + (rt ? 1 : N_RAW - 1)) % N_RAW; redraw = 1; }
+            if ((lf || rt) && e->sub == -72) {
+                g_raAim = (g_raAim + (rt ? 1 : 4)) % 5;
+                redraw = 1;
+            }
+            if ((lf || rt) && e->sub == -71) {
+                static const int v[] = {1, 2, 5, 10, 20};
+                int k = 0;
+                while (k < 4 && v[k] != g_raBatch) k++;
+                g_raBatch = v[(k + (rt ? 1 : 4)) % 5];
+                redraw = 1;
+            }
+            if ((lf || rt) && e->sub == -70) {
+                static const int v[] = {16, 32, 64, 128, 256, 1000};
+                int k = 0;
+                while (k < 5 && v[k] != g_raMax) k++;
+                g_raMax = v[(k + (rt ? 1 : 5)) % 6];
+                redraw = 1;
+            }
             if ((lf || rt) && e->sub == -23) { player_toggle(); redraw = 1; }
-            if (k5 && !w5) { menu_select(); redraw = 1; }
+            {
+                /* mantener Enter repite en las dos opciones de aparecer aliados */
+                static DWORD t5;
+                int again = k5 && w5 && (e->sub == -60 || e->sub == -73 || e->sub == -74 || e->sub == -75) && GetTickCount() - t5 > 400;
+                if ((k5 && !w5) || again) { t5 = GetTickCount(); menu_select(); redraw = 1; }
+            }
             if (k0 && !w0 && g_depth > 0) { g_cur = g_back[--g_depth]; redraw = 1; }
             w5 = k5; w0 = k0;
             if (redraw) menu_place();
@@ -966,6 +1753,9 @@ static void make_ally(BYTE *o)
     if (bd) *(int *)(bd + 0xf4) = g_m6[0].qty;
     *(int *)(o + 0xec) = 1;
     *(int *)(o + 0x1f8) = 1;
+    /* equipo (1 resistencia, 2 alemanes, 3 rusos): sin esto solo parece aliado y sigue siendo de los suyos */
+    *(int *)(o + 8) = 1;
+    if (bd) *(int *)(bd + 0x10) = 1;
 }
 static int ent_pos(BYTE *o, float *p)
 {
@@ -987,15 +1777,19 @@ static int player_pos(float *p)
     pl = ((BYTE *(__thiscall *)(void *, DWORD, int))0x464d00)((void *)0x75a4e4, ((DWORD *)ws)[1], 1);
     return ent_pos(pl, p);
 }
+/* despierto: bit 0 de IA+0xc apagado (encendido = espera a que un evento lo active, ni se ve ni actua) */
+static int npc_awake(BYTE *o) { return !(*(DWORD *)(o + 0xc) & 1); }
 static void ally_action(int what)
 {
     DWORD *list = (DWORD *)0x75a35c, **bk;
     float me[3], best = 1e9f;
     BYTE *nr = NULL;
+    DWORD mine;
     int b, n, cnt = 0;
     char m[160];
     if (what == 4) { dump_npcs(); snprintf(g_msg, sizeof g_msg, "NPC guardados en SniperElite.Research.npc.txt"); return; }
     if (!player_pos(me)) { snprintf(g_msg, sizeof g_msg, "Aun no hay jugador: entra en una mision"); return; }
+    { void *ws = cur_wsys(); mine = ws ? ((DWORD *)ws)[1] : 1000; }
     if (IsBadReadPtr(list, 8)) return;
     bk = (DWORD **)list[0]; n = (int)list[1];
     if (!bk || n <= 0 || n > 100000 || IsBadReadPtr(bk, n * 4)) return;
@@ -1004,17 +1798,18 @@ static void ally_action(int what)
         for (node = bk[b]; node && !IsBadReadPtr(node, 12); node = (DWORD *)node[2]) {
             BYTE *o = (BYTE *)node[0];
             float p[3], d;
-            if (!o || IsBadReadPtr(o, 0x300) || *(DWORD *)o != 0x714b98 || !ent_pos(o, p)) continue;
+            if (!o || IsBadReadPtr(o, 0x300) || *(DWORD *)o != 0x714b98 || !ent_pos(o, p) || !npc_awake(o)) continue;
+            if (what == 2 && (*(DWORD *)(o + 0x2f0) != mine || *(int *)(o + 0x2f8) != 5)) continue;   /* solo los que me siguen */
             d = (p[0] - me[0]) * (p[0] - me[0]) + (p[1] - me[1]) * (p[1] - me[1]) + (p[2] - me[2]) * (p[2] - me[2]);
             if (what == 3) {
                 if (d < 15.f * 15.f) {
                     make_ally(o); cnt++;
                 }
-            } else if (d < best) { best = d; nr = o; }
+            } else if (d < best && npc_hp(o) && *npc_hp(o) > 0.f) { best = d; nr = o; }
         }
     }
     if (what == 3) { snprintf(g_msg, sizeof g_msg, "%d NPC hechos aliados (a menos de 15 m)", cnt); return; }
-    if (!nr) { snprintf(g_msg, sizeof g_msg, "No hay NPC cerca"); return; }
+    if (!nr) { snprintf(g_msg, sizeof g_msg, what == 2 ? "Ninguno te esta siguiendo" : "No hay NPC cerca"); return; }
     snprintf(m, sizeof m, "NPC %p a %.1f m: bando %%d, sigue a %ld, +2f8 %ld", nr, sqrtf(best), *(long *)(nr + 0x2f0), *(long *)(nr + 0x2f8));
     logr(m, *(int *)(nr + 0x1f8));
     if (what == 0) { make_ally(nr); snprintf(g_msg, sizeof g_msg, "NPC a %.0f m: ahora aliado", sqrtf(best)); }
@@ -1026,8 +1821,12 @@ static void ally_action(int what)
         if (bd) *(int *)(bd + 0xf4) = g_m6[0].qty;
         snprintf(g_msg, sizeof g_msg, bd ? "NPC a %.0f m: ahora es GR" : "NPC a %.0f m: tipo cambiado (sin cuerpo)", sqrtf(best));
     }
-    else if (what == 1) { void *ws = cur_wsys(); *(DWORD *)(nr + 0x2f0) = ws ? ((DWORD *)ws)[1] : 0x3e8; snprintf(g_msg, sizeof g_msg, "NPC a %.0f m: te sigue", sqrtf(best)); }
-    else if (what == 2) { *(DWORD *)(nr + 0x2f0) = 0x3e7; snprintf(g_msg, sizeof g_msg, "NPC a %.0f m: deja de seguirte", sqrtf(best)); }
+    else if (what == 1 || what == 2) {
+        void *ws = cur_wsys();
+        if (!g_oPlayerUpd || !ws || ((PFN_CHEAT)0x60d650)()) { snprintf(g_msg, sizeof g_msg, "Solo en campana y coop local"); return; }
+        if (!fol_set(nr, what == 1 ? ((DWORD *)ws)[1] : 999)) { snprintf(g_msg, sizeof g_msg, "Ya te siguen %d NPC del mapa", N_FOL); return; }
+        snprintf(g_msg, sizeof g_msg, what == 1 ? "NPC a %.0f m: te sigue" : "NPC a %.0f m: deja de seguirte", sqrtf(best));
+    }
 }
 
 /* ---- Modelos que el nivel no trae ----
@@ -1035,13 +1834,16 @@ static void ally_action(int what)
  * con 0x43ffa0(archivo, 0). Se cambia esa llamada a 0x60d6a0 (0x4af044) para anadir en el mismo punto los modelos de
  * [Modelos] Extra, sacados de los niveles del usuario con extraer_modelos.exe (scripts\\research\\modelos\\<modelo>.asr).
  * 0x42fb50(nombre) busca un modelo cargado: si el nivel ya lo trae no se anade. Solo fuera de la red (0x60d650). */
-static char g_extra[16][32];
+static char g_extra[32][32];
 static int g_extraN;
 static char __cdecl hkLevelLoaded(void)
 {
     const char *lv = *(const char **)0x7b7308;
     int i;
-    if (g_extraN && !((PFN_CHEAT)0x60d650)() && !(lv && !IsBadReadPtr(lv, 1) && (strstr(lv, "frontend") || strstr(lv, "Frontend"))))
+    memset(g_fol, 0, sizeof g_fol);
+    memset(g_raDead, 0, sizeof g_raDead);
+    memset(g_raGuid, 0, sizeof g_raGuid);   /* nivel nuevo: los aliados creados ya no existen y su guid se reutiliza */
+    if (g_extraN && (!((PFN_CHEAT)0x60d650)() || net_coop()) && !(lv && !IsBadReadPtr(lv, 1) && (strstr(lv, "frontend") || strstr(lv, "Frontend"))))
         for (i = 0; i < g_extraN; i++) {
             char rel[96], full[MAX_PATH], m[200];
             const char *r;
@@ -1061,10 +1863,12 @@ static char __cdecl hkLevelLoaded(void)
 static void models_init(const char *ini)
 {
     BYTE *c = (BYTE *)0x4af044;
-    char v[256], *q;
+    char v[512], *q;
     DWORD old;
     GetPrivateProfileStringA("Modelos", "Extra", "", v, sizeof v, ini);
-    for (q = strtok(v, " ,\t"); q && *q != ';' && g_extraN < 16; q = strtok(NULL, " ,\t"))
+    g_netAllies = GetPrivateProfileIntA("Red", "Aliados", 0, ini) != 0;
+    g_followRun = GetPrivateProfileIntA("Seguir", "Correr", 1, ini) != 0;
+    for (q = strtok(v, " ,\t"); q && *q != ';' && g_extraN < 32; q = strtok(NULL, " ,\t"))
         if (strlen(q) < sizeof g_extra[0] && !strpbrk(q, "%\\/:.")) strcpy(g_extra[g_extraN++], q);
     if (!g_extraN) return;
     if (IsBadReadPtr(c, 5) || c[0] != 0xE8 || (DWORD)(c + 5) + *(DWORD *)(c + 1) != 0x60d6a0) {
@@ -1099,7 +1903,7 @@ static void write_ini(const char *ini)
 {
     FILE *f = fopen(ini, "w");
     if (!f) return;
-    fprintf(f, "; Sniper Elite - Research (herramienta local)\n"
+    fprintf(f, "; Sniper Elite - Research (trainer experimental)\n"
                "; Modelo que se ve en cada rifle del jugador (y de los NPC que lo lleven):\n"
                "; springfield, nagan_scope, mauser_scope, nagan (Mosin sin mira), mauser (Kar98k sin mira).\n"
                "; El modelo tiene que estar cargado en el nivel (mauser: U-Bahn); si no, puede no verse o colgarse.\n\n"
@@ -1130,6 +1934,11 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
             g_dump = GetPrivateProfileIntA("Volcado", "Activado", 0, ini);
             names_init(ini);
             models_init(ini);
+            ra_init();
+            veh_init();
+            rocket_init();
+            follow_init();
+            show_names_init(ini);
             g_godOn[0] = g_godOn[1] = GetPrivateProfileIntA("Trucos", "Godmode", 0, ini) != 0;
             {
                 char v[256], *q = v;

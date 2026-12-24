@@ -1,5 +1,5 @@
-/* extraer_modelos.exe - herramienta local de investigacion (no se distribuye; lo que genera son archivos del juego
- * del propio usuario y se queda en scripts\research\modelos, fuera del git).
+/* extraer_modelos.exe - prepara los modelos que usa el trainer a partir de TU copia del juego.
+ * Lo que genera son archivos del juego y tienen sus derechos: son solo para tu PC. No los compartas ni los subas.
  * Uso (desde la carpeta del juego): extraer_modelos.exe modelo [modelo...]     (p. ej. mauser nagan bucket)
  * Busca cada modelo en Environments\*.pc y guarda scripts\research\modelos\<modelo>.asr, con el mismo formato que
  * Misc\MPChars\CoChars.asr: "Asura   " + texturas (RSCF) + TEXT/TXFL/MTRL + HSKN/HMPT/HSBB + malla (RSCF) + animaciones
@@ -104,6 +104,27 @@ static int extract(const u8 *d, const u8 **c, int n, const char *model)
     printf("%s: %d textura(s), %d animaciones, %ld bytes\n", path, tex, anims, total);
     return 1;
 }
+/* "@aliado": guarda en aliado.ent la entidad (ENTI 0x8001, 804 bytes) de un NPC de la resistencia, como plantilla para
+ * que el trainer cree otros: bando 1 en tamano-108, dormido al empezar en -104, tipo de soldado en +196, MP-40 en la mano en +384. */
+static int extract_ally(const u8 **c, int n)
+{
+    int i;
+    for (i = 0; i < n; i++) {
+        u32 t;
+        FILE *f;
+        if (!is(c[i], "ENTI") || U32(c[i] + 4) != 804 || (U32(c[i] + 20) & 0xffff) != 0x8001) continue;
+        t = U32(c[i] + 196) & 0xffff;
+        if (t < 74 || t > 77 || U32(c[i] + 24) != 3 || U32(c[i] + 696) != 1 || U32(c[i] + 700) != 1 || U32(c[i] + 780)
+            || U32(c[i] + 384) != 0x23230019 || U32(c[i] + 408) != 0x190001 || U32(c[i] + 452) != 0x108
+            || U32(c[i] + 168) != U32(c[i] + 16) || U32(c[i] + 612) != U32(c[i] + 16)) continue;
+        f = fopen("scripts\\research\\modelos\\aliado.ent", "wb");
+        if (!f) return 0;
+        fwrite(c[i], 1, 804, f); fclose(f);
+        printf("aliado.ent: NPC %u, tipo %u\n", U32(c[i] + 16), t);
+        return 1;
+    }
+    return 0;
+}
 int main(int ac, char **av)
 {
     WIN32_FIND_DATAA fd;
@@ -126,7 +147,7 @@ int main(int ac, char **av)
         if (!d) { printf("%s: no se pudo leer\n", p); continue; }
         c = malloc(sizeof *c * 200000);
         for (q = 8; q + 16 <= sz && n < 200000 && U32(d + q) && U32(d + q + 4) >= 16 && U32(d + q + 4) <= sz - q; q += U32(d + q + 4)) c[n++] = d + q;
-        for (i = 1; i < ac; i++) if (!done[i] && extract(d, c, n, av[i])) { printf("  (de %s)\n", fd.cFileName); done[i] = 1; left--; }
+        for (i = 1; i < ac; i++) if (!done[i] && (av[i][0] == '@' ? extract_ally(c, n) : extract(d, c, n, av[i]))) { printf("  (de %s)\n", fd.cFileName); done[i] = 1; left--; }
         free(c); free(d);
     } while (left > 0 && FindNextFileA(h, &fd));
     FindClose(h);
