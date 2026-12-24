@@ -32,23 +32,18 @@ Menú encima del juego con **Insert**, **¿** o **Ctrl+M**. Se maneja con las fl
 
 ## Instalación
 
-1. Compila el plugin (ver abajo) y copia `SniperElite.Research.asi` en la carpeta `scripts` del juego.
-2. Abre el juego. Se crea `scripts\SniperElite.Research.ini`.
+1. Instala Ultimate ASI Loader (`dinput8.dll`) en la carpeta del juego, si no lo tienes.
+2. Descarga el `.zip` de [Releases](../../releases) y descomprímelo en la carpeta del juego (donde está `SniperElite.exe`).
+3. Con el juego cerrado, haz doble clic en `PrepararAliados.bat`. Solo hace falta una vez.
+4. Abre el juego. Se crea `scripts\SniperElite.Research.ini` con las opciones.
 
 ### Modelos para los aliados
 
-Los aliados y algunas armas usan modelos que no están en todos los niveles. El extractor los prepara **a partir de tu propia copia del juego**. Cómo funciona y qué límites tiene: [disclaimer](#disclaimer-aliados-y-extracción-de-modelos). Desde la carpeta del juego:
+Los aliados y algunas armas usan modelos que no están en todos los niveles. `PrepararAliados.bat` ejecuta el extractor, que los prepara **a partir de tu propia copia del juego**. Cómo funciona y qué límites tiene: [disclaimer](#disclaimer-aliados-y-extracción-de-modelos).
 
-```
-extraer_modelos.exe @aliado mauser nagan bucket resistance1 resistance2 resistance3 resistance4 resistance5 agent1 agent4 agent5 agent8 1aresistance4 1aresistance5 scientist1 scientist2 scientist5 pilot mechanic1 mechanic2
-```
+Sin ese paso el resto del trainer funciona igual, pero no se pueden hacer aparecer aliados.
 
-Después, en `SniperElite.Research.ini`:
-
-```ini
-[Modelos]
-Extra=mauser,nagan,bucket,resistance1,resistance2,resistance3,resistance4,resistance5,agent1,agent4,agent5,agent8,1aresistance4,1aresistance5,scientist1,scientist2,scientist5,pilot,mechanic1,mechanic2
-```
+Si vienes de una versión compilada por ti, tu `.ini` se conserva; comprueba que `[Modelos] Extra=` tenga los modelos que quieras.
 
 > [!WARNING]
 > Lo que genera el extractor (y la opción `[Volcado]`) **son archivos del juego** y pertenecen a sus dueños. Son solo para tu PC: no los compartas ni los subas a ningún sitio.

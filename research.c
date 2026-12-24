@@ -1908,7 +1908,13 @@ static void write_ini(const char *ini)
                "; springfield, nagan_scope, mauser_scope, nagan (Mosin sin mira), mauser (Kar98k sin mira).\n"
                "; El modelo tiene que estar cargado en el nivel (mauser: U-Bahn); si no, puede no verse o colgarse.\n\n"
                "[Volcado]\nActivado=0   ; 1 = guardar cada nivel descomprimido en scripts\\research (unos 80 MB por nivel)\n\n"
-               "[Rifles]\nG43=springfield\nMosin=nagan_scope\nSVT=mauser_scope\n");
+               "[Rifles]\nG43=springfield\nMosin=nagan_scope\nSVT=mauser_scope\n\n"
+               "[Trucos]\n; 1 = activado al empezar. Tambien desde el menu (Insert)\nGodmode=0\nReb00=0\nPanzer=0\nStealth=0\nRatbomb=0\n\n"
+               "[Modelos]\n; Modelos para los aliados y algunas armas. Los prepara PrepararAliados.bat con tu copia del juego\n"
+               "Extra=%s\n\n"
+               "[Seguir]\n; 1 = los que te siguen corren de verdad (0 = como el juego original)\nCorrer=1\n\n"
+               "[HUD]\n; 1 = nombre del personaje al apuntar en todos los niveles\nNombreAlApuntar=1\n",
+               "mauser,nagan,bucket,resistance1,resistance2,resistance3,resistance4,resistance5,agent1,agent4,agent5,agent8,1aresistance4,1aresistance5,scientist1,scientist2,scientist5,pilot,mechanic1,mechanic2");
     fclose(f);
 }
 
