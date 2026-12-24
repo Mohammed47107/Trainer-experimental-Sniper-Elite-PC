@@ -37,7 +37,7 @@ Menú encima del juego con **Insert**, **¿** o **Ctrl+M**. Se maneja con las fl
 
 ### Modelos para los aliados
 
-Los aliados y algunas armas usan modelos que no están en todos los niveles. El extractor los prepara **a partir de tu propia copia del juego**. Desde la carpeta del juego:
+Los aliados y algunas armas usan modelos que no están en todos los niveles. El extractor los prepara **a partir de tu propia copia del juego**. Cómo funciona y qué límites tiene: [disclaimer](#disclaimer-aliados-y-extracción-de-modelos). Desde la carpeta del juego:
 
 ```
 extraer_modelos.exe @aliado mauser nagan bucket resistance1 resistance2 resistance3 resistance4 resistance5 agent1 agent4 agent5 agent8 1aresistance4 1aresistance5 scientist1 scientist2 scientist5 pilot mechanic1 mechanic2
@@ -72,6 +72,55 @@ gcc -O2 -Wall -s -o extraer_modelos.exe extraer_modelos.c
 ## Aviso
 
 Proyecto no oficial, sin relación con Rebellion. Sniper Elite, sus nombres y su contenido pertenecen a sus dueños. Necesitas tu propia copia del juego (Steam). Este repositorio no contiene ningún archivo del juego.
+
+## Disclaimer: aliados y extracción de modelos
+
+**Qué hace la función.** El trainer permite al jugador hacer aparecer aliados a su gusto en la campaña: elige el personaje (resistencia, agentes de la OSS o civiles), el arma, cuántos salen y si le siguen. Son personajes que **ya existen en el juego**; el trainer no crea ni añade personajes nuevos.
+
+**Por qué hace falta extraer modelos.** Cada nivel solo carga los personajes que usa. Para que un aliado aparezca en un nivel que no lo trae, el juego necesita su modelo, y ese modelo está en otro nivel de la misma campaña.
+
+**Cómo funciona, paso a paso:**
+
+1. El usuario ejecuta `extraer_modelos.exe` en su PC, sobre **su propia copia** del juego.
+2. El programa lee los niveles instalados y copia los modelos pedidos, con sus texturas y animaciones, en `scripts\research\modelos`. Con `@aliado` copia también los datos de un soldado de la resistencia, que sirven de plantilla.
+3. Al cargar un nivel, el trainer le pide al juego que cargue también esos modelos.
+4. Los aliados se crean en la memoria del juego mientras se juega. **Los archivos originales no se modifican.**
+
+**Qué no hace:**
+
+- Este repositorio **no incluye** modelos, texturas, animaciones ni ningún otro archivo del juego.
+- El extractor y el trainer no descargan ni envían nada por Internet.
+- No sirve para jugar sin tener el juego.
+
+Los modelos extraídos siguen siendo de sus dueños. Son solo para uso personal en el PC de quien los extrae: **no se deben compartir, subir ni vender**.
+
+**Para Rebellion o quien tenga los derechos del juego:** si esta función, el extractor o cualquier otra parte del proyecto supone un problema, avísanos abriendo un [issue](../../issues), por favor. **La retiraremos lo antes posible.** Este proyecto nace del cariño por el juego y no busca perjudicar a nadie; preferimos resolverlo hablando y evitar cualquier problema legal.
+
+<details>
+<summary><b>English</b></summary>
+
+**What it does.** The trainer lets the player spawn allies of their choice in the campaign: character (resistance, OSS agents or civilians), weapon, how many, and whether they follow. These characters **already exist in the game**; the trainer does not create or add new ones.
+
+**Why models are extracted.** Each level only loads the characters it uses. For an ally to appear in a level that lacks them, the game needs their model, which is stored in another level of the same campaign.
+
+**How it works:**
+
+1. The user runs `extraer_modelos.exe` on their PC, on **their own copy** of the game.
+2. It reads the installed levels and copies the requested models, with their textures and animations, to `scripts\research\modelos`. With `@aliado` it also copies the data of one resistance soldier, used as a template.
+3. When a level loads, the trainer asks the game to load those models too.
+4. Allies are created in the game's memory during play. **The original files are not modified.**
+
+**What it does not do:**
+
+- This repository **does not include** models, textures, animations or any other game files.
+- The extractor and the trainer do not download or send anything over the Internet.
+- It cannot be used to play without owning the game.
+
+Extracted models still belong to their owners. They are for personal use only, on the PC of the person who extracts them: **they must not be shared, uploaded or sold**.
+
+**To Rebellion or whoever holds the rights to the game:** if this feature, the extractor or any other part of the project is a problem, please let us know by opening an [issue](../../issues). **We will remove it as soon as possible.** This project comes from love for the game and is not meant to harm anyone; we would rather talk it through and avoid any legal trouble.
+
+</details>
 
 ## Hecho por amor al juego
 
