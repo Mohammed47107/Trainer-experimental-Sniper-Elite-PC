@@ -1198,8 +1198,39 @@ static int __thiscall hkFollowPath(BYTE *dir, int *req)
  * 999) no. Entra con eax = IA y ecx = desplazamiento del cuerpo; hay que dejar hecha la comparacion de la FPU */
 static int g_noLimp __attribute__((used)) = 0;
 static const float g_full __attribute__((used)) = 100.f;
+/* Velocidad (director +0x90, ya calculada y con el tope de 5 m/s del juego; se rehace cada fotograma en 0x5d7010). A los
+ * creados con el trainer y a los que siguen a alguien se les sube: a la carrera (marcha 4, de pie) hasta g_runMax, y un
+ * 25 % mas si su lider esta a mas de 20 m; en las marchas 2 y 3, un 25 % mas. Si el juego ya los frenaba (girar, disparar
+ * andando), se respeta. Ini: [Seguir] Velocidad, en m/s */
+static float g_runMax = 7.f;
+static float *body_pos(BYTE *o)
+{
+    BYTE *vb = *(BYTE **)(o + 4), *b = *(BYTE **)(o + *(int *)(vb + 8) + 0x10);
+    return b ? (float *)(b + 8) : NULL;
+}
+void __cdecl __attribute__((used)) speed_fix(BYTE *dir, BYTE *o)
+{
+    float *v = (float *)(dir + 0x90), t;
+    int gait = *(int *)(dir + 0x54), post = *(int *)(o + 0x180), lead = *(int *)(o + 0x2f0);
+    if (!g_followRun || g_runMax <= 5.f || gait < 2 || gait > 4 || post > 1 || (lead == 999 && ra_index(*(int *)(o + 0x324)) < 0)) return;
+    if (gait == 4 && !post) {
+        if (*v < 4.f) return;
+        t = g_runMax;
+        if (lead != 999) {
+            BYTE *l = ((BYTE *(__thiscall *)(void *, int, int))0x464d00)((void *)0x75a4e4, lead, 1);
+            float *p = body_pos(o), *q = l ? body_pos(l) : NULL;
+            if (p && q && (p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]) + (p[2] - q[2]) * (p[2] - q[2]) > 400.f) t *= 1.25f;
+        }
+        *v = t;
+    } else {
+        t = *v * 1.25f;
+        if (t > g_runMax) t = g_runMax;
+        if (t > *v) *v = t;
+    }
+}
 void hkLimp(void);
 __asm__(".globl _hkLimp\n_hkLimp:\n"
+        "pushl %edx\n pushl %ecx\n pushl %eax\n pushl %eax\n pushl %esi\n call _speed_fix\n addl $8, %esp\n popl %eax\n popl %ecx\n popl %edx\n"
         "cmpl $999, 0x2f0(%eax)\n je 1f\n cmpl $0, _g_noLimp\n je 1f\n"
         "flds _g_full\n jmp 2f\n"
         "1: flds 0x30(%ecx,%eax)\n"
@@ -1868,6 +1899,13 @@ static void models_init(const char *ini)
     GetPrivateProfileStringA("Modelos", "Extra", "", v, sizeof v, ini);
     g_netAllies = GetPrivateProfileIntA("Red", "Aliados", 0, ini) != 0;
     g_followRun = GetPrivateProfileIntA("Seguir", "Correr", 1, ini) != 0;
+    {
+        char w[32];
+        GetPrivateProfileStringA("Seguir", "Velocidad", "7", w, sizeof w, ini);
+        g_runMax = (float)atof(w);
+        if (g_runMax < 5.f) g_runMax = 5.f;
+        if (g_runMax > 12.f) g_runMax = 12.f;
+    }
     for (q = strtok(v, " ,\t"); q && *q != ';' && g_extraN < 32; q = strtok(NULL, " ,\t"))
         if (strlen(q) < sizeof g_extra[0] && !strpbrk(q, "%\\/:.")) strcpy(g_extra[g_extraN++], q);
     if (!g_extraN) return;
@@ -1912,7 +1950,8 @@ static void write_ini(const char *ini)
                "[Trucos]\n; 1 = activado al empezar. Tambien desde el menu (Insert)\nGodmode=0\nReb00=0\nPanzer=0\nStealth=0\nRatbomb=0\n\n"
                "[Modelos]\n; Modelos para los aliados y algunas armas. Los prepara PrepararAliados.bat con tu copia del juego\n"
                "Extra=%s\n\n"
-               "[Seguir]\n; 1 = los que te siguen corren de verdad (0 = como el juego original)\nCorrer=1\n\n"
+               "[Seguir]\n; 1 = los que te siguen corren de verdad (0 = como el juego original)\nCorrer=1\n"
+               "; Velocidad maxima de los aliados, en metros por segundo (el juego no pasa de 5; de 5 a 12)\nVelocidad=7\n\n"
                "[HUD]\n; 1 = nombre del personaje al apuntar en todos los niveles\nNombreAlApuntar=1\n",
                "mauser,nagan,bucket,resistance1,resistance2,resistance3,resistance4,resistance5,agent1,agent4,agent5,agent8,1aresistance4,1aresistance5,scientist1,scientist2,scientist5,pilot,mechanic1,mechanic2");
     fclose(f);
