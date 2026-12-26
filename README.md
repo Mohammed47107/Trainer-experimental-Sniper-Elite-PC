@@ -19,8 +19,9 @@ Menú encima del juego con **Insert**, **¿** o **Ctrl+M**. Se maneja con las fl
 
 - **Armas, munición y objetos**, incluidos algunos que el jugador no puede conseguir normalmente.
 - **Godmode** (tecla **Supr**).
+- **Noclip** (tecla **Av Pág**): volar y atravesar paredes hacia donde miras; con Mayús, más rápido. Solo en campaña y coop local.
 - **Trucos** que ya trae el juego: Reb00, Panzer, Stealth y Ratbomb.
-- **Aliados**: hacer aparecer soldados de la resistencia, agentes de la OSS y civiles, con el arma que elijas. Se puede ajustar su puntería, hacerlos inmortales y pedirles que te sigan.
+- **Aliados**: hacer aparecer soldados de la resistencia, agentes de la OSS y civiles, con el arma que elijas y 5 granadas cada uno. Se puede ajustar su puntería, hacerlos inmortales y pedirles que te sigan, que se queden donde están o que vayan libres por el mapa a buscar enemigos.
 - **Teletransporte** y posición guardada.
 - **Nombre al apuntar** en todos los niveles.
 - Quienes te siguen corren de verdad, también los que escoltas por misión. La velocidad máxima se ajusta con `[Seguir] Velocidad` en el `.ini`.
