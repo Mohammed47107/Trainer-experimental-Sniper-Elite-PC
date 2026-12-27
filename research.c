@@ -263,9 +263,12 @@ static MENTRY g_m0[] = {
     {"Aliados (experimental)", 0, 0, 6},
     {"Godmode (invulnerable) - Supr", 0, 0, -22},
     {"Atravesar paredes (noclip) - Av Pag", 0, 0, -25},
+    {"Asomarse - Ctrl+A / Ctrl+D", 0, 0, -26},
+    {"Apuntar al hombro (Espacio)", 0, 0, -27},
     {"Trucos", 0, 0, 7},
     {"Teletransporte", 0, 0, 9},
-    {"Hacer aparecer aliados (RA)", 0, 0, 10},
+    {"Generar aliados (experimental)", 0, 0, 10},
+    {"Generar enemigos (experimental)", 0, 0, 11},
     {"Nombre al apuntar en todos los niveles", 0, 0, -24}};
 static MENTRY g_m1[] = {
     {"G43 (francotirador)", 19, 1, 0}, {"M91 / Mosin (francotirador)", 20, 1, 0}, {"SVT (francotirador)", 21, 1, 0},
@@ -300,7 +303,9 @@ static MENTRY g_m9[] = {   /* -50 - accion */
     {"Tempelhof: deposito + bomba de tiempo", 0, 0, -55}, {"Tempelhof: los cubos (Level08d)", 0, 0, -50}, {"Guardar esta posicion", 0, 0, -51},
     {"Ir a la posicion guardada", 0, 0, -52}, {"Volver a donde estaba", 0, 0, -53}, {"Ver coordenadas", 0, 0, -54}};
 static MENTRY g_m10[] = {   /* -60 - accion */
-    {"Aparecer a mi lado", 0, 0, -60}, {"Aparecer los 5 RA distintos", 0, 0, -73},
+    {"Aparecer a mi lado", 0, 0, -60}, {"Aparecer por el mapa (al azar)", 0, 0, -78},
+    {"Cuantos por el mapa", 0, 0, -79},
+    {"Aparecer los 5 RA distintos", 0, 0, -73},
     {"Aparecer los 4 agentes OSS", 0, 0, -74},
     {"Aparecer TODOS los aliados", 0, 0, -75},
     {"Aliado", 0, 0, -61}, {"Arma", 0, 0, -62}, {"Que me siga al aparecer", 0, 1, -63},
@@ -308,13 +313,20 @@ static MENTRY g_m10[] = {   /* -60 - accion */
     {"Que vayan libres por el mapa", 0, 0, -76}, {"Los libres salen a cazar", 0, 1, -77},
     {"Aliados inmortales", 0, 1, -66}, {"Borrar al que apunto (solo creados)", 0, 0, -67},
     {"Borrar el ultimo creado", 0, 0, -68}, {"Borrar todos los que cree", 0, 0, -69},
-    {"Tope de aliados a la vez", 0, 0, -70}, {"Cuantos de golpe", 0, 0, -71},
+    {"Tope de aliados a la vez", 0, 0, -70}, {"Cuantos de golpe (a mi lado)", 0, 0, -71},
     {"Punteria", 0, 0, -72}};
+static MENTRY g_m11[] = {   /* -80 - accion */
+    {"Aparecer enemigos", 0, 0, -80}, {"Bando", 0, 0, -81}, {"Cuantos de golpe", 0, 0, -82},
+    {"Punteria", 0, 0, -83}, {"Los enemigos salen a cazar", 0, 1, -84},
+    {"Los caidos desaparecen", 0, 0, -86}, {"Borrar todos los que cree", 0, 0, -85}};
+#define M(m) m, (int)(sizeof m / sizeof m[0])   /* las opciones se cuentan solas */
 static struct { const char *title; MENTRY *e; int n; } g_menus[] = {
-    {"PRINCIPAL", g_m0, 18}, {"ARMAS", g_m1, 15}, {"MUNICION", g_m2, 7}, {"GRANADAS Y EXPLOSIVOS", g_m3, 7},
-    {"CURACION Y EQUIPO", g_m4, 4}, {"OBJETOS RAROS", g_m5, 6}, {"ALIADOS (EXPERIMENTAL)", g_m6, 7},
-    {"TRUCOS", g_m7, 5}, {"TRUCOS DEL MENU REB00", g_m8, 5}, {"TELETRANSPORTE", g_m9, 6}, {"ALIADOS DE LA RESISTENCIA", g_m10, 18}};
-static int g_cur, g_sel[11], g_back[8], g_depth;
+    {"PRINCIPAL", M(g_m0)}, {"ARMAS", M(g_m1)}, {"MUNICION", M(g_m2)}, {"GRANADAS Y EXPLOSIVOS", M(g_m3)},
+    {"CURACION Y EQUIPO", M(g_m4)}, {"OBJETOS RAROS", M(g_m5)}, {"ALIADOS (EXPERIMENTAL)", M(g_m6)},
+    {"TRUCOS", M(g_m7)}, {"TRUCOS DEL MENU REB00", M(g_m8)}, {"TELETRANSPORTE", M(g_m9)}, {"GENERAR ALIADOS (EXPERIMENTAL)", M(g_m10)},
+    {"GENERAR ENEMIGOS (EXPERIMENTAL)", M(g_m11)}};
+#undef M
+static int g_cur, g_sel[12], g_back[8], g_depth;
 static char g_msg[96] = "Flechas mover - Enter elegir - Retroceso volver";
 static HWND g_ov, g_game;
 #define MW 380
@@ -706,7 +718,20 @@ static const struct { int t, ammo, n, at; DWORD show; const char *label; } g_raw
 #define N_RA ((int)(sizeof g_ra / sizeof g_ra[0]))
 #define N_RAW ((int)(sizeof g_raw / sizeof g_raw[0]))
 #define N_SLOT 1024
+#define N_EN 512             /* enemigos creados; en las tablas comunes van detras de los aliados */
+#define N_ALL (N_SLOT + N_EN)
 static int g_raMax = 1000, g_raBatch = 1;   /* tope propio, no del juego (1000 = sin limite) y cuantos se crean de golpe */
+/* los que salen repartidos por el mapa (aliados al azar y enemigos) llevan su propia cantidad, con mas margen. Se crea uno por
+ * fotograma y, si se acaban los puntos libres, los que falten no salen */
+static int g_raMapBatch = 20;
+static const int g_mapBatch[] = {1, 2, 5, 10, 20, 30, 40, 50, 75, 100, 150, 200, 300, 400, 500};
+#define N_MAPB ((int)(sizeof g_mapBatch / sizeof g_mapBatch[0]))
+static int map_batch(int cur, int up)   /* el siguiente o el anterior de la lista */
+{
+    int k = 0;
+    while (k < N_MAPB - 1 && g_mapBatch[k] != cur) k++;
+    return g_mapBatch[(k + (up ? 1 : N_MAPB - 1)) % N_MAPB];
+}
 static BYTE g_raTpl[804];
 static int g_raTplOk, g_raSel, g_rawSel, g_raFollow = 1, g_raCount;
 static DWORD g_raGuid[N_SLOT], g_raLead[N_SLOT]; /* cada aliado creado y a quien sigue (LEAD_*: nadie) */
@@ -716,7 +741,7 @@ static volatile int g_raHunt = 1;   /* los libres buscan enemigos */
 static volatile LONG g_raStay[N_SLOT]; /* 1 = acaba de recibir la orden de quedarse */
 static BYTE *g_raObj[N_SLOT]; /* objeto de cada uno, para no confundirlo con otro NPC */
 static int g_raType[N_SLOT], g_raSeq[N_SLOT];
-static struct { DWORD guid, t; } g_raDead[N_SLOT];   /* cuerpos por quitar */
+static struct { DWORD guid, t; } g_raDead[N_ALL];   /* cuerpos por quitar */
 static volatile int g_raImmortal = 1;
 /* punteria de los creados, IA +0xd4: multiplica la dispersion del arma por 2, 1, 0,5 y 0,25 (0x51ae60); los oficiales buenos llevan 3 */
 static volatile int g_raAim = 4;
@@ -767,56 +792,91 @@ static int ra_alive(void)
 }
 /* borrar como el juego (0x5700f2): metodo +4 de la base de la entidad (0x455b90), que la marca para eliminarla al
  * acabar el fotograma */
-static int ra_delete(int i)
+static int net_coop(void);
+static int npc_remove(BYTE *o, DWORD guid, int dead)
 {
-    BYTE *o = ra_mine(i), *vb, *base;
+    BYTE *vb, *base;
     DWORD **vt;
     if (!o) return 0;
     vb = *(BYTE **)(o + 4);
     base = o + 4 + *(int *)(vb + 4);
     if (IsBadWritePtr(base, 0x10)) return 0;
     vt = *(DWORD ***)base;
-    if ((DWORD)vt != 0x714aec || (DWORD)vt[1] != 0x455b90 || *(DWORD *)(base + 4) != g_raGuid[i]) return 0;
-    logr("aliado: borrar guid %d", g_raGuid[i]);
-    g_raDead[i].guid = g_raGuid[i]; g_raDead[i].t = GetTickCount();
-    ((void (__thiscall *)(void *))vt[1])(base);
+    if ((DWORD)vt != 0x714aec || (DWORD)vt[1] != 0x455b90 || *(DWORD *)(base + 4) != guid) return 0;
+    g_raDead[dead].guid = guid; g_raDead[dead].t = GetTickCount();
+    /* en red, 0x456000: el mismo +4 y ademas el aviso de borrado (tipo 2) a todos, para que tambien se vaya en los otros PC */
+    if (net_coop()) ((void (__thiscall *)(void *))0x456000)(base);
+    else ((void (__thiscall *)(void *))vt[1])(base);
+    return 1;
+}
+static int ra_delete(int i)
+{
+    if (!npc_remove(ra_mine(i), g_raGuid[i], i)) return 0;
     g_raGuid[i] = 0; g_raObj[i] = NULL;
     return 1;
 }
 /* el cuerpo que se ve (clase 0x710a28, tabla 0x75a340) es otra entidad y no se va con la IA: se borra igual, con el metodo
  * +4 de su base (0x457590), un momento despues para que ningun aviso pendiente lo vuelva a crear */
+/* El motor apunta lo que hay que destruir al acabar el fotograma en una lista de 16 (0x784a10, cuantos en 0x784a68). Si se
+ * llena, recorre el mundo entero buscando lo marcado (0x456b60). Por eso se borra de 4 en 4 y solo si queda sitio */
+#define DEL_FRAME 4
+static int del_room(void)
+{
+    int k = 8 - *(int *)0x784a68;
+    return k > DEL_FRAME ? DEL_FRAME : k < 0 ? 0 : k;
+}
 static void ra_bodies_tick(void)
 {
-    int i;
-    for (i = 0; i < N_SLOT; i++) {
-        DWORD guid = g_raDead[i].guid, age = GetTickCount() - g_raDead[i].t, *list = (DWORD *)0x75a340, **bk;
-        int b, n;
+    static DWORD want[N_ALL];
+    static int slot[N_ALL];
+    DWORD now = GetTickCount(), *list = (DWORD *)0x75a340, **bk;
+    int i, b, n, k = 0, room;
+    for (i = 0; i < N_ALL; i++) {
+        DWORD guid = g_raDead[i].guid, age = now - g_raDead[i].t;
         if (!guid || age < 250) continue;
         if (age > 5000) { g_raDead[i].guid = 0; continue; }
-        if (npc_by_guid(guid) || IsBadReadPtr(list, 8)) continue;
-        bk = (DWORD **)list[0]; n = (int)list[1];
-        if (!bk || n <= 0 || n > 100000 || IsBadReadPtr(bk, n * 4)) continue;
-        for (b = 0; b < n; b++) {
-            DWORD *node;
-            for (node = bk[b]; node && !IsBadReadPtr(node, 12); node = (DWORD *)node[2]) {
-                BYTE *o = (BYTE *)node[0], *vb, *base;
-                DWORD *vt;
-                if (!o || IsBadReadPtr(o, 0x420) || *(DWORD *)o != 0x710a28 || *(DWORD *)(o + 0xcc) != guid) continue;
-                vb = *(BYTE **)(o + 4);
-                if (!vb || IsBadReadPtr(vb, 8)) continue;
-                base = o + 4 + *(int *)(vb + 4);
-                if (IsBadWritePtr(base, 0x10) || *(DWORD *)(base + 4) != guid || (*(DWORD *)(base + 0xc) & 1)) continue;
-                vt = *(DWORD **)base;
-                if ((DWORD)vt != 0x7109f8 || vt[1] != 0x457590) continue;
-                ((void (__thiscall *)(void *))vt[1])(base);
-                logr("aliado: cuerpo %d quitado", guid);
-            }
+        if (npc_by_guid(guid)) continue;
+        want[k] = guid; slot[k++] = i;
+    }
+    if (!k || !(room = del_room()) || IsBadReadPtr(list, 8)) return;
+    bk = (DWORD **)list[0]; n = (int)list[1];
+    if (!bk || n <= 0 || n > 100000 || IsBadReadPtr(bk, n * 4)) return;
+    for (b = 0; b < n; b++) {   /* una sola vuelta para todos */
+        DWORD *node;
+        for (node = bk[b]; node && !IsBadReadPtr(node, 12); node = (DWORD *)node[2]) {
+            BYTE *o = (BYTE *)node[0], *vb, *base;
+            DWORD *vt, guid;
+            if (!o || IsBadReadPtr(o, 0x420) || *(DWORD *)o != 0x710a28) continue;
+            guid = *(DWORD *)(o + 0xcc);
+            for (i = 0; i < k && want[i] != guid; i++) ;
+            if (i == k) continue;
+            vb = *(BYTE **)(o + 4);
+            if (!vb || IsBadReadPtr(vb, 8)) continue;
+            base = o + 4 + *(int *)(vb + 4);
+            if (IsBadWritePtr(base, 0x10) || *(DWORD *)(base + 4) != guid || (*(DWORD *)(base + 0xc) & 1)) continue;
+            vt = *(DWORD **)base;
+            if ((DWORD)vt != 0x7109f8 || vt[1] != 0x457590) continue;
+            ((void (__thiscall *)(void *))vt[1])(base);
+            g_raDead[slot[i]].guid = 0;
+            if (!--room) return;
         }
     }
 }
 static void ra_delete_tick(void)
 {
+    static int all, total;
     int what = __sync_lock_test_and_set(&g_raDel, 0), k, n = 0;
+    if (what == 4) { all = 1; total = 0; }
+    if (all) {
+        int room = del_room(), left = 0;
+        for (k = 0; k < N_SLOT; k++) if (ra_mine(k)) { if (room <= 0) left = 1; else if (ra_delete(k)) { room--; total++; } }
+        if (left) return;
+        all = 0;
+        snprintf(g_msg, sizeof g_msg, total ? "Aliados borrados: %d" : "No hay aliados creados por ti", total);
+        logr("borrados %d aliados", total);
+        menu_refresh();
+        return;
+    }
     if (!what) return;
     if (what <= 2) {
         void *ws = wsys_of(what - 1);
@@ -827,8 +887,7 @@ static void ra_delete_tick(void)
     } else {
         int last = -1;
         for (k = 0; k < N_SLOT; k++) {
-            if (what == 4) n += ra_delete(k);
-            else if (ra_mine(k) && (last < 0 || g_raSeq[k] > g_raSeq[last])) last = k;
+            if (ra_mine(k) && (last < 0 || g_raSeq[k] > g_raSeq[last])) last = k;
         }
         if (last >= 0) n = ra_delete(last);
         snprintf(g_msg, sizeof g_msg, n ? "Aliados borrados: %d" : "No hay aliados creados por ti", n);
@@ -1105,6 +1164,318 @@ static void nc_apply(BYTE *p)
         }
     }
 }
+/* ---- Asomarse (Ctrl+A / Ctrl+D) ----
+ * Todos los niveles traen las animaciones con las que los NPC se asoman para disparar (human_stand/crouch_mach_covertofire_
+ * out / rest / in, izquierda y derecha: indices 0x74-0x79 de pie y 0xe4-0xe9 agachado). El cuerpo del jugador (0x718840) es
+ * de la misma familia que el de los NPC (0x710a28), pero 0x52fc10, que elige la animacion, sale si es el jugador. Aqui se
+ * hace lo mismo para el. El paso hacia el lado no va en el dibujo: cada animacion trae aparte su recorrido (0x433f40 = donde
+ * esta la raiz en el instante t) y el motor mueve con el a los NPC, asi que tambien se mueve con el al jugador. La camara y
+ * las balas le siguen solas */
+static int g_leanOn = 1;
+/* off = lo que ya se ha movido desde el sitio de partida; r, f = derecha y delante al empezar; cap = tope hacia cada lado */
+static struct { BYTE *b; DWORD tick; int want, moving; float off[2], cap[2], r[2], f[2]; } g_lean;
+/* ---- Apuntar con el arma al hombro (Espacio) ----
+ * Con automaticas el jugador dispara siempre desde la cadera, pero el juego tiene la pose de apuntar a la altura de los ojos
+ * (human_2nd_stand_mach_highaim / highfire, 0x36 y 0x3f): sale con el bit 0x10 de cuerpo +0x2ee, que tambien quita la pose de
+ * cadera propia del jugador (0x531130). De pie cambia 0x2f y 0x38 por ellas (0x530ea1); agachado queda la de los NPC. Arma en
+ * alto = jugador +0xd4 (tiempo) distinto de 0 y +0xcd = 1 (0x561be0). La tecla la pone el trainer ([Trucos]
+ * TeclaHombro, codigo VK; 32 = Espacio) y no la de la mira del juego: esa puede ser tambien el boton derecho */
+static int g_aimOn = 1, g_aimNow, g_aimBit, g_aimKey = VK_SPACE;
+static int aim_weapon(int t) { return (t >= 24 && t <= 27) || t == 31 || t == 32; }
+static BYTE *aim_body(BYTE *p)
+{
+    BYTE *b;
+    if (!g_aimOn || !p || local_at(0) != p || ((PFN_CHEAT)0x60d650)()) return NULL;
+    b = ((BYTE *(__thiscall *)(void *, DWORD, int))0x464d00)((void *)0x75a390, *(DWORD *)(p + 4), 1);
+    return b && !IsBadReadPtr(b, 0x3f0) && *(DWORD *)b == 0x718840 && aim_weapon(*(int *)(b + 0xf8)) ? b : NULL;
+}
+/* pulsada, con el juego delante y sin menus ni consola (las mismas dos banderas que mira 0x622310) */
+static int aim_held(void)
+{
+    DWORD pid = 0;
+    HWND fg;
+    if (!(GetAsyncKeyState(g_aimKey) & 0x8000) || *(BYTE *)0x78a8e0 || *(BYTE *)0x7adb1e) return 0;
+    fg = GetForegroundWindow();
+    if (fg) GetWindowThreadProcessId(fg, &pid);
+    return pid == GetCurrentProcessId();
+}
+/* la tecla de la mira del juego (accion 0x10) es la misma que la del trainer? */
+static int aim_same_key(BYTE *p)
+{
+    int *bind = *(int **)(p + 0x30), k = g_aimKey;
+    k = k >= 'A' && k <= 'Z' ? k + 32 : k == VK_SPACE || (k >= '0' && k <= '9') ? k : 0x100 + k;
+    return bind && !IsBadReadPtr(bind, 0x44) && bind[0x10] == k;
+}
+static void aim_tick(BYTE *p)
+{
+    BYTE *b;
+    if (local_at(0) != p) return;
+    b = aim_body(p);
+    g_aimNow = b && aim_held()
+            && *(int *)(b + 0xfc) < 2 && *(int *)(b + 0x180) == 999 && *(int *)(b + 0x188) == 999 && *(int *)(p + 0x1ac) == 0
+            && !b[0x3d4];
+    if (g_aimNow) ((void (__thiscall *)(void *, int))0x561be0)(p, 1);   /* 1 = el arma; 0 = lo de la otra mano, y no dispararia */
+}
+/* si las dos teclas coinciden, la de la mira no cambia de arma ni saca los prismaticos con estas armas (llamadas de 0x5694a7 y 0x5694bf) */
+static char __thiscall hkAimKeyA(BYTE *p, int k) { return aim_same_key(p) && aim_body(p) ? 0 : ((char (__thiscall *)(void *, int))0x5642c0)(p, k); }
+static char __thiscall hkAimKeyB(BYTE *p, int k) { return aim_same_key(p) && aim_body(p) ? 0 : ((char (__thiscall *)(void *, int))0x5642a0)(p, k); }
+static int lean_ctrl(void)
+{
+    return g_leanOn && !g_ncOn[0] && (GetAsyncKeyState(VK_CONTROL) & 0x8000) && !((PFN_CHEAT)0x60d650)();
+}
+/* A y D no andan de lado mientras se pulsa Ctrl (llamadas de 0x59daf6 y 0x59db05) */
+static char __cdecl hkSide(int code)
+{
+    if (lean_ctrl()) return 0;
+    return ((char (__cdecl *)(int))0x622310)(code);
+}
+/* fase de la animacion: 1 saliendo, 2 fuera, 3 volviendo; *side = -1 izquierda, 1 derecha. 0 = no es de asomarse */
+static int lean_phase(int id, int *side)
+{
+    int k = id >= 0x74 && id <= 0x79 ? id - 0x74 : id >= 0xe4 && id <= 0xe9 ? id - 0xe4 : -1;
+    if (k < 0) return 0;
+    *side = k < 3 ? -1 : 1;
+    return k % 3 + 1;
+}
+static int lean_anim_ok(int id)
+{
+    DWORD i = 0, h = ((DWORD (__cdecl *)(int))0x5e0480)(id);
+    return h && ((char (__thiscall *)(void *, DWORD, int, DWORD *))0x404090)(*(void **)0x77bde0, h, 0, &i) != 0;
+}
+/* recorrido de la animacion hasta el instante t (0 a 1): out[0] hacia la derecha, out[1] hacia delante */
+static void lean_root(int id, float t, float *out)
+{
+    DWORD i = 0, h = ((DWORD (__cdecl *)(int))0x5e0480)(id);
+    float v[3] = {0, 0, 0};
+    void *a;
+    out[0] = out[1] = 0.f;
+    if (!((char (__thiscall *)(void *, DWORD, int, DWORD *))0x404090)(*(void **)0x77bde0, h, 0, &i) || i >= 1024) return;
+    a = ((void **)0x77add8)[i];
+    if (!a || !((char (__thiscall *)(void *, float, float *))0x433f40)(a, t, v)) return;
+    if (v[0] > -2.f && v[0] < 2.f && v[2] > -2.f && v[2] < 2.f) { out[0] = v[0]; out[1] = v[2]; }
+}
+/* cuanto se puede mover hacia ese lado (dx, dz) desde q: sin pared (con el radio del cuerpo) y con suelo debajo */
+static float lean_room(const float *q, float dx, float dz, int crouch)
+{
+    static const float hs[3] = {0.45f, 0.9f, 1.45f};
+    float d = 1.3f, e;
+    int i;
+    for (i = 0; i < (crouch ? 2 : 3); i++) {
+        e = ray_dist(q[0], q[1] - hs[i], q[2], dx, 0.f, dz, 1.3f, 1);
+        if (e < d) d = e;
+    }
+    d -= 0.35f;
+    if (d > 0.75f) d = 0.75f;
+    while (d > 0.05f && ray_dist(q[0] + dx * d, q[1] - 0.5f, q[2] + dz * d, 0.f, 1.f, 0.f, 1.f, 1) > 0.99f) d -= 0.15f;
+    return d > 0.05f ? d : 0.f;
+}
+static void lean_tick(BYTE *p)
+{
+    static LARGE_INTEGER last, hz;
+    LARGE_INTEGER now;
+    BYTE *b, *vb, *q, *nd, *inst;
+    int *bind = *(int **)(p + 0x30), left, right, want = 0, side = 0, ph, st;
+    char (__cdecl *held)(int) = (char (__cdecl *)(int))0x622310;
+    float (__thiscall *axis)(void *, int) = (float (__thiscall *)(void *, int))0x564300;
+    const float *m;
+    float dt, t, R[2], F[2], n[2] = {0, 0}, v[2], l;
+    if (local_at(0) != p) return;
+    if (!hz.QuadPart) QueryPerformanceFrequency(&hz);
+    QueryPerformanceCounter(&now);
+    dt = (float)(now.QuadPart - last.QuadPart) / (float)hz.QuadPart;
+    last = now;
+    if (!(dt < 0.1f)) dt = 0.1f;
+    b = ((BYTE *(__thiscall *)(void *, DWORD, int))0x464d00)((void *)0x75a390, *(DWORD *)(p + 4), 1);
+    nd = body_of_player(0);
+    if (!b || IsBadReadPtr(b, 0x3f0) || *(DWORD *)b != 0x718840 || !nd || !bind || IsBadReadPtr(bind, 0x20)) { g_lean.b = NULL; return; }
+    if (g_lean.b != b) { memset(&g_lean, 0, sizeof g_lean); g_lean.b = b; }
+    g_lean.tick = GetTickCount();
+    vb = *(BYTE **)(b + 4);
+    q = b + *(int *)(vb + 4) + 4;
+    m = ((const float *(__thiscall *)(void *, int))(*(DWORD **)q)[4])(q, 1);
+    l = sqrtf(m[0] * m[0] + m[6] * m[6]);
+    if (!(l > 0.1f)) return;
+    R[0] = m[0] / l; R[1] = m[6] / l;
+    F[0] = m[2] * l; F[1] = m[8] * l;
+    left = right = 0;
+    st = *(int *)(b + 0xfc);
+    /* de pie o agachado, sin nada montado (ametralladora fija, vehiculo) */
+    if (lean_ctrl() && (st == 0 || st == 1) && *(int *)(b + 0x180) == 999 && *(int *)(b + 0x188) == 999) {
+        left = held(bind[6]) != 0; right = held(bind[7]) != 0;
+    }
+    if (left != right) want = left ? 0x10 : 0x20;
+    g_lean.moving = held(bind[4]) || held(bind[5]) || fabsf(axis(p, 2)) > 0.2f || fabsf(axis(p, 3)) > 0.2f
+                 || (!lean_ctrl() && (held(bind[6]) || held(bind[7])));
+    if (g_lean.moving) want = 0;
+    ph = lean_phase(*(int *)(b + 0x38), &side);
+    if (!ph && g_lean.off[0] == 0.f && g_lean.off[1] == 0.f) { memcpy(g_lean.r, R, sizeof R); memcpy(g_lean.f, F, sizeof F); }
+    if (want && (!ph || side != (want == 0x10 ? -1 : 1))) {   /* sitio a ese lado, contando desde el punto de partida */
+        const float *q = (const float *)(nd + 8);
+        float o[3] = {q[0] - g_lean.off[0], q[1], q[2] - g_lean.off[1]}, k = want == 0x10 ? -1.f : 1.f;
+        float c = lean_room(o, g_lean.r[0] * k, g_lean.r[1] * k, st == 1);
+        g_lean.cap[want == 0x20] = c;
+        if (c < 0.2f) want = 0;   /* pared pegada o vacio */
+    }
+    if (want && !ph) {
+        int id = (st == 1 ? 0xe4 : 0x74) + (want == 0x10 ? 0 : 3);
+        if (!lean_anim_ok(id) || !lean_anim_ok(id + 1) || !lean_anim_ok(id + 2)) want = 0;
+    }
+    if (want && !g_lean.want) logr(want == 0x10 ? "asomarse: izquierda, sitio %d cm" : "asomarse: derecha, sitio %d cm", (int)(g_lean.cap[want == 0x20] * 100.f));
+    g_lean.want = want;
+    /* donde deberia estar segun la animacion; la de volver acaba siempre en el punto de partida */
+    inst = *(BYTE **)(b + 0x34);
+    if (ph && inst && !IsBadReadPtr(inst, 0x40)) {
+        int id = *(int *)(b + 0x38);
+        float x[2], k;
+        t = *(float *)(inst + 0x1c);
+        if (!(t > 0.f)) t = 0.f; else if (t > 1.f) t = 1.f;
+        if (ph == 1) lean_root(id, t, x);
+        else if (ph == 2) lean_root(id - 1, 1.f, x);
+        else { lean_root(id, t, x); lean_root(id, 1.f, v); x[0] -= v[0]; x[1] -= v[1]; }
+        lean_root((st == 1 ? 0xe4 : 0x74) + (side < 0 ? 0 : 3), 1.f, v);
+        k = fabsf(v[0]) > g_lean.cap[side > 0] ? g_lean.cap[side > 0] / fabsf(v[0]) : 1.f;
+        n[0] = (g_lean.r[0] * x[0] + g_lean.f[0] * x[1]) * k;
+        n[1] = (g_lean.r[1] * x[0] + g_lean.f[1] * x[1]) * k;
+    } else if (g_lean.moving || fabsf(g_lean.off[0]) + fabsf(g_lean.off[1]) > 0.15f) {   /* echo a andar asomado: se queda donde esta */
+        g_lean.off[0] = g_lean.off[1] = 0.f;
+        return;
+    }
+    v[0] = n[0] - g_lean.off[0]; v[1] = n[1] - g_lean.off[1];
+    l = sqrtf(v[0] * v[0] + v[1] * v[1]);
+    if (l > 1e-5f) {
+        float k = l > 4.f * dt ? 4.f * dt / l : 1.f, to[3];
+        memcpy(to, nd + 8, 12);
+        to[0] += v[0] * k; to[2] += v[1] * k;
+        g_lean.off[0] += v[0] * k; g_lean.off[1] += v[1] * k;
+        ((void (__thiscall *)(void *, float *))0x40dae0)(nd, to);
+    }
+}
+/* antes de elegir la animacion de los brazos (0x534880, llamada de 0x536031) */
+static void __thiscall hkUpper(BYTE *b, DWORD x, DWORD y)
+{
+    if (b == g_lean.b) {
+        if (g_aimNow && GetTickCount() - g_lean.tick < 500) { b[0x2ee] |= 0x10; g_aimBit = 1; }
+        else if (g_aimBit) { b[0x2ee] &= ~0x10; g_aimBit = 0; }
+    }
+    ((void (__thiscall *)(void *, DWORD, DWORD))0x534880)(b, x, y);
+}
+/* en lugar de 0x52fc10 (llamada de 0x5362d4): 1 = la animacion la lleva el asomarse */
+static char g_leanBusy;
+static char __thiscall hkLeanBody(BYTE *b)
+{
+    BYTE *inst;
+    int cur, side = 0, ph, done, rev, id, dir;
+    DWORD f;
+    float t;
+    void (__thiscall *play)(void *, int, int, int, int, float, float, int) =
+        (void (__thiscall *)(void *, int, int, int, int, float, float, int))0x52e840;
+    if (b != g_lean.b || GetTickCount() - g_lean.tick > 500) return ((char (__thiscall *)(void *))0x52fc10)(b);
+    g_leanBusy = 0;
+    inst = *(BYTE **)(b + 0x34);
+    cur = *(int *)(b + 0x38);
+    ph = lean_phase(cur, &side);
+    /* quieto con la pose de cadera: a la postura normal, que es la que casa con el arma al hombro */
+    if (inst && g_aimBit && (cur == 0x1ae || cur == 0x1af) && !g_lean.want) play(b, cur == 0x1ae ? 0 : 0x89, 1, 0, 1, 0.2f, -1.f, 0);
+    if (!inst || (!ph && !g_lean.want) || g_lean.moving || *(int *)(b + 0xfc) > 1) return 0;   /* andar o tumbarse lo corta */
+    done = *(DWORD *)(inst + 0x3c) >> 9 & 1;
+    rev = ph && *(BYTE *)(b + 0x3c);
+    dir = side < 0 ? 0x10 : 0x20;
+    t = *(float *)(inst + 0x1c);
+    /* se suelta a medio salir: vuelve marcha atras desde donde esta. El juego no sabe empezar ahi, se le pone el punto */
+    if (ph == 1 && !rev && !done && g_lean.want != dir && t > 0.f && t < 1.f) {
+        play(b, cur, 0, 1, 1, 0.2f, -1.f, 0);
+        *(float *)(inst + 0x1c) = *(float *)(inst + 0x24) = t;
+        return g_leanBusy = 1;
+    }
+    if (rev) {
+        if (g_lean.want == dir) { play(b, cur, 0, 0, 1, 0.2f, t > 0.f && t < 1.f ? t : 0.f, 0); return g_leanBusy = 1; }   /* se arrepiente */
+        if (!done && t > 0.02f) return g_leanBusy = 1;
+        if (!g_lean.want) return 0;
+        ph = 0;   /* ya en su sitio: al otro lado */
+    }
+    f = ((DWORD (__cdecl *)(int, int, int, int))0x5e0f40)(ph ? cur : -1, 0, done, g_lean.want);
+    if (!f) return 0;
+    id = ((int (__cdecl *)(int, int, int, int, DWORD))0x5e1a50)(0xe, *(int *)(b + 0xfc), *(int *)(b + 0xf8), *(int *)(b + 0xf4), f);
+    if (id < 0 || !lean_anim_ok(id)) return 0;
+    play(b, id, ((char (__cdecl *)(int))0x5e0cf0)(id), ((char (__cdecl *)(int, DWORD))0x5e0bd0)(id, f), 1, 0.2f, -1.f, 0);
+    return g_leanBusy = 1;
+}
+/* en lugar del metodo +0x44 (0x5362dd): 0 = no elegir otra animacion este fotograma */
+static char __thiscall hkLeanSkip(BYTE *b)
+{
+    if (b == g_lean.b && g_leanBusy) return 0;
+    return ((char (__thiscall *)(void *))(*(DWORD **)b)[0x44 / 4])(b);
+}
+/* ---- Fallo del juego: cuerpos sin fisica tras borrar muchos NPC ----
+ * El motor guarda los cuerpos fisicos en cajones de 64 (0x75ead0: elementos, indices, capacidad, siguiente; ocupados en
+ * indices +0xc) y los mueve uno a uno (0x634af0). La funcion que pasa al siguiente (0x635250) solo salta UN cajon: si esta
+ * vacio, da el recorrido por acabado, y el jugador y los NPC de los cajones de detras se quedan clavados. La campana nunca
+ * vacia un cajon intermedio; borrar cientos de NPC, si. Se cambian las tres copias (cuerpos de 0xb0, 0x64 y 0x58 bytes) */
+static void pool_next(int *it, int size)
+{
+    if (--it[3] < 0)
+        do {
+            int *c = (int *)((int *)it[1])[3];
+            it[1] = (int)c;
+            if (!c) return;   /* it[3] < 0: fin */
+            it[2] = c[1];
+            it[3] = ((int *)c[1])[3] - 1;
+        } while (it[3] < 0);
+    it[4] = ((int *)((int *)it[2])[1])[it[3]];
+    it[5] = *(int *)it[1] + it[4] * size;
+}
+static void __thiscall pool_next_b0(int *it) { pool_next(it, 0xb0); }
+static void __thiscall pool_next_64(int *it) { pool_next(it, 0x64); }
+static void __thiscall pool_next_58(int *it) { pool_next(it, 0x58); }
+static void pool_init(void)
+{
+    static const BYTE e[0x20] = {0x56, 0x8b, 0xf1, 0x8b, 0x4e, 0x0c, 0x49, 0x8b, 0xc1, 0x85, 0xc0, 0x89, 0x4e, 0x0c, 0x7d, 0x28,
+                                 0x8b, 0x46, 0x04, 0x8b, 0x40, 0x0c, 0x85, 0xc0, 0x89, 0x46, 0x04, 0x74, 0x14, 0x8b, 0x40, 0x04};
+    static const struct { DWORD at; void *fn; } h[] = {
+        {0x635250, (void *)pool_next_b0}, {0x635340, (void *)pool_next_64}, {0x635430, (void *)pool_next_58}};
+    DWORD old;
+    int i;
+    for (i = 0; i < 3; i++) {
+        BYTE *a = (BYTE *)h[i].at;
+        if (IsBadReadPtr(a, sizeof e) || memcmp(a, e, sizeof e)) { logr("cuerpos: no coincide %x", (int)h[i].at); continue; }
+        VirtualProtect(a, 5, PAGE_EXECUTE_READWRITE, &old);
+        a[0] = 0xe9; *(DWORD *)(a + 1) = (DWORD)h[i].fn - (DWORD)(a + 5);
+        VirtualProtect(a, 5, old, &old);
+        FlushInstructionCache(GetCurrentProcess(), a, 5);
+    }
+}
+static void lean_init(const char *ini)
+{
+    static const struct { DWORD at, to; void *fn; } h[] = {
+        {0x5362d4, 0x52fc10, (void *)hkLeanBody},
+        {0x59daf6, 0x622310, (void *)hkSide}, {0x59db05, 0x622310, (void *)hkSide},
+        {0x536031, 0x534880, (void *)hkUpper}, {0x5694a7, 0x5642c0, (void *)hkAimKeyA}, {0x5694bf, 0x5642a0, (void *)hkAimKeyB}};
+    static const BYTE e[7] = {0x8b, 0x06, 0x8b, 0xce, 0xff, 0x50, 0x44};
+    BYTE *c = (BYTE *)0x5362dd;
+    DWORD old;
+    int i, ok = !IsBadReadPtr(c, 7) && !memcmp(c, e, 7);
+    for (i = 0; i < 6; i++) {
+        BYTE *a = (BYTE *)h[i].at;
+        if (IsBadReadPtr(a, 5) || a[0] != 0xe8 || (DWORD)(a + 5) + *(DWORD *)(a + 1) != h[i].to) ok = 0;
+    }
+    if (!ok) { g_leanOn = g_aimOn = 0; logr("asomarse: el exe no coincide (%d)", 0); return; }
+    g_leanOn = GetPrivateProfileIntA("Trucos", "Asomarse", 1, ini) != 0;
+    g_aimOn = GetPrivateProfileIntA("Trucos", "ApuntarAlHombro", 1, ini) != 0;
+    g_aimKey = GetPrivateProfileIntA("Trucos", "TeclaHombro", VK_SPACE, ini);
+    if (g_aimKey < 1 || g_aimKey > 254) g_aimKey = VK_SPACE;
+    for (i = 0; i < 6; i++) {
+        BYTE *a = (BYTE *)h[i].at;
+        VirtualProtect(a, 5, PAGE_EXECUTE_READWRITE, &old);
+        *(DWORD *)(a + 1) = (DWORD)h[i].fn - (DWORD)(a + 5);
+        VirtualProtect(a, 5, old, &old);
+        FlushInstructionCache(GetCurrentProcess(), a, 5);
+    }
+    VirtualProtect(c, 7, PAGE_EXECUTE_READWRITE, &old);
+    c[0] = 0x8b; c[1] = 0xce; c[2] = 0xe8;   /* mov ecx, esi; call hkLeanSkip */
+    *(DWORD *)(c + 3) = (DWORD)hkLeanSkip - (DWORD)(c + 7);
+    VirtualProtect(c, 7, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), c, 7);
+}
 /* sitio para un aliado: anillos cada 1,2 m desde 2 m, primero a los lados, luego atras y delante; libre, a la vista del
  * jugador (sin pared en medio) y donde quepa entero. "rx, rz": la derecha del jugador. 0 = no hay sitio */
 static int ra_place(const float *me, float rx, float rz, float *out)
@@ -1264,7 +1635,7 @@ static void ra_tick(void)
         if (now - g_raBorn[i] >= 1000) ra_grenades(o, i);
         npc_follow(o, g_raLead[i], g_raBorn[i]);
         if (g_raStay[i] && now - g_raBorn[i] >= 1000 && __sync_lock_test_and_set(&g_raStay[i], 0) && g_raLead[i] == LEAD_STAY) npc_stay(o);
-        hunt_tick(o, i, now);
+        if (g_raHunt && g_raLead[i] == LEAD_FREE && now - g_raBorn[i] >= 3000) hunt_tick(o, i, now);
     }
     ra_unstick(nd, nn, np);
     g_vehNear = any ? 12.f : 20.f; g_vehFar = any ? 12.f : 25.f;
@@ -1280,6 +1651,59 @@ static void ra_init(void)
              && *(DWORD *)(g_raTpl + 4) == 804 && *(WORD *)(g_raTpl + 20) == 0x8001 && *(DWORD *)(g_raTpl + 24) == 3;
     fclose(f);
 }
+/* ---- Generar enemigos ----
+ * Alemanes (bando 2) y rusos/NKVD (3) como los del juego: mismo tipo de soldado, accesorios y puntos de aparicion.
+ * enemigos.dat (de extraer_modelos.exe @enemigos) lleva una ficha ENTI de ejemplo de cada bando y, por cada soldado y cada
+ * punto de reaparicion del juego, su nivel, uniforme, posicion y giro. */
+#pragma pack(push, 1)
+typedef struct { char lv[12]; BYTE side, respawn; WORD type; DWORD acc[5]; float pos[3], rot[4]; } SOLD;
+#pragma pack(pop)
+static SOLD *g_sold;
+static int g_soldN;
+static BYTE g_enTpl[2][804];
+static DWORD g_enGuid[N_EN], g_enBorn[N_EN];
+static BYTE g_enWant[N_EN];   /* accesorios por comprobar en su cuerpo: 1 gorro, 2 mochila, 4 y 8 bolsas */
+static int g_enType[N_EN], g_enSide[N_EN];
+static volatile LONG g_enReq[2], g_enDel;   /* pedidos de alemanes y de rusos; borrar todos */
+static volatile int g_enSel, g_enBatch = 5, g_enAim = 1, g_enHunt = 1;   /* bando: 0 alemanes, 1 rusos, 2 los dos */
+static volatile int g_enGone = 5;   /* segundos hasta retirar a un caido creado aqui, aliado o enemigo (made_tick); 0 = nunca */
+static int en_index(int guid)
+{
+    int i;
+    if (guid) for (i = 0; i < N_EN; i++) if (g_enGuid[i] == (DWORD)guid) return i;
+    return -1;
+}
+static BYTE *en_mine(int i)
+{
+    BYTE *o = g_enGuid[i] ? npc_by_guid(g_enGuid[i]) : NULL;
+    return o && *(int *)(o + 0x178) == g_enType[i] && *(int *)(o + 8) == g_enSide[i] ? o : NULL;
+}
+static int en_alive(void)
+{
+    int i, n = 0;
+    for (i = 0; i < N_EN; i++) {
+        BYTE *o = en_mine(i);
+        float *hp = o ? npc_hp(o) : NULL;
+        if (hp && *hp > 0.f) n++;
+    }
+    return n;
+}
+static void en_init(const char *ini)
+{
+    char p[MAX_PATH];
+    DWORD h[4];
+    FILE *f;
+    g_enGone = GetPrivateProfileIntA("Enemigos", "RetirarCaidos", 5, ini);
+    if (g_enGone < 0 || g_enGone > 600) g_enGone = 5;
+    if (!GetPrivateProfileIntA("Enemigos", "Activado", 1, ini)) return;
+    snprintf(p, sizeof p, "%sresearch\\modelos\\enemigos.dat", g_dir);
+    f = fopen(p, "rb");
+    if (!f) return;
+    if (fread(h, 1, sizeof h, f) == sizeof h && h[0] == 0x4e454553 && h[1] == 1 && h[2] == sizeof(SOLD) && h[3] > 0 && h[3] <= 8000
+        && fread(g_enTpl, 1, sizeof g_enTpl, f) == sizeof g_enTpl && (g_sold = calloc(h[3], sizeof(SOLD)))
+        && fread(g_sold, sizeof(SOLD), h[3], f) == h[3]) g_soldN = (int)h[3];
+    fclose(f);
+}
 /* Punteria "imposible" y Panzerschreck de los aliados creados:
  * - 0x51ae60 (tabla 0x70e028 +0x50) da la dispersion de cada disparo de un NPC; a los nuestros con la 4 se les da casi 0.
  * - 0x5ca9b4: solo para lanzacohetes, antes de disparar pide turno (0x5b5990) para comprobar que nada tapa el tiro. A los
@@ -1293,7 +1717,7 @@ static int ra_index(int guid)
 }
 static float __thiscall hkSpread(BYTE *ws, float a)
 {
-    if (g_raAim == 4 && ra_index(*(int *)(ws + 4)) >= 0) return 0.0002f;
+    if ((g_raAim == 4 && ra_index(*(int *)(ws + 4)) >= 0) || (g_enAim == 4 && en_index(*(int *)(ws + 4)) >= 0)) return 0.0002f;
     return ((float (__thiscall *)(BYTE *, float))0x51ae60)(ws, a);
 }
 static int __cdecl hkRocketGate(int guid)
@@ -1319,19 +1743,31 @@ static float g_rocketSin = 0.95f;
  * (llamada de 0x5d0a81) y solo si no ven (9) ni recuerdan (7) a nadie.
  * Selector: +0 tipo, +4 guid, +8 candidato, +0x2c su dueno, +0x30 puntos. Candidato (0x24 bytes): +0 guid, +4 hora,
  * +0xc posicion, +0x1c tipo, +0x20 bit 0 valido */
-static DWORD g_huGuid[N_SLOT], g_huSince[N_SLOT], g_huBad[N_SLOT], g_huStill[N_SLOT];
-static float g_huPos[N_SLOT][3];
+static DWORD g_huGuid[N_ALL], g_huSince[N_ALL], g_huBad[N_ALL], g_huStill[N_ALL];
+static float g_huPos[N_ALL][3];
+/* un jugador como blanco de los enemigos: vivo y sin el truco de invisible (0x5cffda mira los mismos dos bits) */
+static BYTE *hunt_player(DWORD guid)
+{
+    BYTE *e = ((BYTE *(__thiscall *)(void *, DWORD, int))0x464d00)((void *)0x75a4e4, guid, 1);
+    float *hp;
+    if (!e || IsBadReadPtr(e, 0x240) || *(DWORD *)e != 0x7197f8 || (e[0x238] & 6) == 6) return NULL;
+    return (hp = npc_hp(e)) && *hp > 0.f ? e : NULL;
+}
 static BYTE *hunt_ok(DWORD guid, int team)
 {
     BYTE *e = guid ? npc_by_guid(guid) : NULL;
     float *hp;
-    if (!e || (*(DWORD *)(e + 0xc) & 1) || e[0x190] || !(hp = npc_hp(e)) || *hp <= 0.f) return NULL;
+    if (!e) {
+        e = guid && team != 1 ? hunt_player(guid) : NULL;
+        if (!e) return NULL;
+    } else if ((*(DWORD *)(e + 0xc) & 1) || e[0x190] || !(hp = npc_hp(e)) || *hp <= 0.f) return NULL;
     return ((char (__thiscall *)(void *, int))0x57bad0)(e, team) ? e : NULL;
 }
 static BYTE *hunt_pick(BYTE *o, int i)
 {
     DWORD *list = (DWORD *)0x75a35c, **bk = (DWORD **)list[0], now = GetTickCount();
     int team = *(int *)(o + 8), b, n = (int)list[1];
+    DWORD got = 0;
     float me[3], p[3], d, best = 1e18f;
     BYTE *r = hunt_ok(g_huGuid[i], team);
     /* si en 60 s no ha dado con el, quiza no se puede llegar: a por otro */
@@ -1346,26 +1782,38 @@ static BYTE *hunt_pick(BYTE *o, int i)
             if (!e || e == o || IsBadReadPtr(e, 0x328) || *(DWORD *)e != 0x714b98 || *(int *)(e + 8) == team) continue;
             if (*(DWORD *)(e + 0x324) == g_huBad[i] || !hunt_ok(*(DWORD *)(e + 0x324), team) || !ent_pos(e, p)) continue;
             d = (p[0] - me[0]) * (p[0] - me[0]) + (p[1] - me[1]) * (p[1] - me[1]) + (p[2] - me[2]) * (p[2] - me[2]);
-            if (d < best) { best = d; r = e; }
+            if (d < best) { best = d; r = e; got = *(DWORD *)(e + 0x324); }
         }
     }
-    if (r) { g_huGuid[i] = *(DWORD *)(r + 0x324); g_huSince[i] = now; }
+    for (b = 0; b < 2 && team != 1; b++) {   /* para los enemigos, tambien los jugadores */
+        void *ws = wsys_of(b);
+        DWORD guid = ws ? ((DWORD *)ws)[1] : 0;
+        BYTE *e = guid && guid != g_huBad[i] ? hunt_ok(guid, team) : NULL;
+        if (!e || !ent_pos(e, p)) continue;
+        d = (p[0] - me[0]) * (p[0] - me[0]) + (p[1] - me[1]) * (p[1] - me[1]) + (p[2] - me[2]) * (p[2] - me[2]);
+        if (d < best) { best = d; r = e; got = guid; }
+    }
+    if (r) { g_huGuid[i] = got; g_huSince[i] = now; }
     return r;
 }
 static void __thiscall hkSelect(BYTE *sel)
 {
-    int i, t;
+    int i, t, guid = *(int *)(sel + 0x2c);
     BYTE *o, *e;
     ((void (__thiscall *)(void *))0x5d0310)(sel);
-    if (!g_raHunt || (i = ra_index(*(int *)(sel + 0x2c))) < 0 || g_raLead[i] != LEAD_FREE) return;
-    if (GetTickCount() - g_raBorn[i] < 3000 || !(o = ra_mine(i))) return;
+    if ((i = ra_index(guid)) >= 0) {
+        if (!g_raHunt || g_raLead[i] != LEAD_FREE || GetTickCount() - g_raBorn[i] < 3000 || !(o = ra_mine(i))) return;
+    } else if ((i = en_index(guid)) >= 0) {
+        if (!g_enHunt || GetTickCount() - g_enBorn[i] < 3000 || !(o = en_mine(i))) return;
+        i += N_SLOT;
+    } else return;
     t = *(int *)sel;
     if (t == 9) g_huSince[i] = GetTickCount();   /* esta peleando: no cuenta como blanco imposible */
     if (t >= 7) return;
     if ((e = hunt_pick(o, i))) {
         union { DWORD u[9]; float f[9]; } c;
         memset(&c, 0, sizeof c);
-        c.u[0] = *(DWORD *)(e + 0x324);
+        c.u[0] = g_huGuid[i];
         c.f[1] = *(float *)0x76833c - 1.f;
         if (!ent_pos(e, c.f + 3)) return;
         c.u[8] = 1;
@@ -1378,7 +1826,7 @@ static void hunt_tick(BYTE *o, int i, DWORD now)
     BYTE *dir = *(BYTE **)(o + 0x1ec), *t;
     int st = *(int *)(o + 0x2f8), sub;
     float p[3], dx, dz;
-    if (!g_raHunt || g_raLead[i] != LEAD_FREE || now - g_raBorn[i] < 3000 || !ent_pos(o, p)) return;
+    if (!ent_pos(o, p)) return;
     dx = p[0] - g_huPos[i][0]; dz = p[2] - g_huPos[i][2];
     if (dx * dx + dz * dz > 1.f) { memcpy(g_huPos[i], p, 12); g_huStill[i] = now; return; }
     if (now - g_huStill[i] < 5000 || st < 0 || st > 2 || *(int *)(o + 0xf0) != 999) return;
@@ -1511,12 +1959,28 @@ static void follow_init(void)
  * los mismos modelos cargados */
 static int g_netAllies;
 static int net_coop(void) { return g_netAllies && *(DWORD *)0x7e33b0 == 4; }
+/* aliados por el mapa: personaje (RA u OSS) y arma al azar, en los puntos de aparicion del nivel, libres. En la cola llevan el
+ * bit 0x80 del arma */
+#define RA_MAP 0x80
+#define N_RAMAP 11   /* los civiles, que van detras, no entran */
+/* de g_raw; el resto (PPSh, DP-28, pistolas, Panzerschreck), solo a mano (gusto del usuario) */
+static const BYTE g_rawAuto[] = {0, 2}, g_rawRifle[] = {4, 5, 6, 6};   /* MP-40 y MG-42; Kar98k, M91 y SVT (doble) */
+#define RA_RIFLE 40   /* cada hueco de g_rawRifle sale 1 de cada tantos: Kar98k y M91 1 de 40, SVT 1 de 20 */
+static DWORD en_rand(DWORD n);
+static int raw_random(void)
+{
+    DWORD k = en_rand(RA_RIFLE);
+    return k < sizeof g_rawRifle ? g_rawRifle[k] : g_rawAuto[en_rand(sizeof g_rawAuto)];
+}
+static void level_base(char *out, int n);
+static const SOLD *en_point_of(const char *lv, int side, int any, int p0, int p1, float *to);
 static void ra_action(int what)
 {
+    int map = what == 18, ok[N_RAMAP], nok = 0;
     int i = sel_player(), k, n = 0, five = what >= 13 && what <= 15;   /* un grupo entero, con la misma arma */
     int g0 = what == 14 ? N_FIVE : 0, gn = what == 15 ? N_RA : what == 14 ? N_OSS : N_FIVE;   /* 15 = todos */
     void *ws = cur_wsys();
-    if (five) what = 0;
+    if (five || map) what = 0;
     if (what == 1 || what == 2) { snprintf(g_msg, sizeof g_msg, "Cambia con izquierda / derecha"); return; }
     if (what == 3) { g_raFollow = !g_raFollow; snprintf(g_msg, sizeof g_msg, g_raFollow ? "Te seguiran al aparecer" : "Apareceran libres"); return; }
     if (what == 17) { g_raHunt = !g_raHunt; snprintf(g_msg, sizeof g_msg, g_raHunt ? "Los libres buscaran enemigos" : "Los libres esperaran a ver enemigos"); return; }
@@ -1543,18 +2007,149 @@ static void ra_action(int what)
         if (!*(BYTE *)0x804a14) { snprintf(g_msg, sizeof g_msg, "En red solo los crea el anfitrion"); return; }
     }
     if (!g_raTplOk || !g_oPlayerUpd) { snprintf(g_msg, sizeof g_msg, "Falta aliado.ent (extraer_modelos.exe @aliado)"); return; }
-    for (k = 0; k < N_RA; k++)
+    if (map) {
+        if (!g_soldN) { snprintf(g_msg, sizeof g_msg, "Falta enemigos.dat: ejecuta PrepararAliados.bat"); return; }
+        for (k = 0; k < N_RAMAP; k++) if (((void *(__cdecl *)(const char *))0x42fb50)(g_ra[k].skin)) ok[nok++] = k;
+        if (!nok) { snprintf(g_msg, sizeof g_msg, "Faltan los modelos de los aliados (Extra= en el ini)"); return; }
+    } else for (k = 0; k < N_RA; k++)
         if ((five ? k >= g0 && k < g0 + gn : g_raSel == k) && !((void *(__cdecl *)(const char *))0x42fb50)(g_ra[k].skin)) {
             snprintf(g_msg, sizeof g_msg, "Falta el modelo %s (Extra= en el ini)", g_ra[k].skin); return;
         }
     if (ra_alive() >= g_raMax) { snprintf(g_msg, sizeof g_msg, "Ya hay %d aliados creados", g_raMax); return; }
-    n = five ? gn * g_raBatch : g_raBatch;   /* los 5 distintos: tantos grupos como "Cuantos de golpe" */
+    n = map ? g_raMapBatch : five ? gn * g_raBatch : g_raBatch;   /* los 5 distintos: tantos grupos como "Cuantos de golpe" */
     for (k = 0; k < n && g_raQin[i] - g_raQout[i] < N_REQ; k++) {
-        g_raQ[i][g_raQin[i] % N_REQ] = (WORD)((five ? g0 + k % gn : g_raSel) | g_rawSel << 8);
+        if (map) g_raQ[i][g_raQin[i] % N_REQ] = (WORD)(ok[en_rand(nok)] | (raw_random() | RA_MAP) << 8);
+        else g_raQ[i][g_raQin[i] % N_REQ] = (WORD)((five ? g0 + k % gn : g_raSel) | g_rawSel << 8);
         __sync_fetch_and_add(&g_raQin[i], 1);
     }
     logr(five ? "menu: pedidos %d aliados (grupo)" : "menu: pedidos %d aliados", n);
+    if (map) { snprintf(g_msg, sizeof g_msg, "%d aliados por el mapa (habia %d)", n, ra_alive()); return; }
     snprintf(g_msg, sizeof g_msg, "%d x %s con %s (habia %d)", n, five ? (gn == N_RA ? "aliados" : g0 ? "agentes OSS" : "RA distintos") : g_ra[g_raSel].label, g_raw[g_rawSel].label, ra_alive());
+}
+/* ---- Huecos de impacto ----
+ * Todo lo que una bala o una mirada puede tocar ocupa una casilla de 768 (0x8052f8, 12 bytes: +0 siguiente libre, +4 guid, +8
+ * celdas; +0x2400 cuantas en uso, +0x2404 lista de libres). 0x61fb60 las reparte cada fotograma recorriendo 0x75a4fc
+ * (componente +0x28 = su casilla), pero el juego NUNCA las devuelve al destruir algo: con muchos soldados y armas sueltas se
+ * acaban y lo que aparece despues es intocable (dispara, pero nadie le acierta). Aqui se sueltan las que no son de nadie con
+ * 0x620290(casilla), que solo usa el numero; a quien no tenia, el juego se la da en el siguiente fotograma */
+#define LOS_MAX 768
+#define LOS_KEEP 40   /* reserva para lo que cree el propio nivel */
+static int los_used(void) { return *(int *)0x8076f8; }
+static int los_gc(void)
+{
+    static BYTE own[LOS_MAX];   /* 1 = tiene dueno, 2 = libre */
+    BYTE *m = (BYTE *)0x8052f8, *f;
+    DWORD *list = (DWORD *)0x75a4fc, **bk = (DWORD **)list[0], *node;
+    int used = los_used(), nf = 0, n = (int)list[1], b, i, seen = 0, freed = 0;
+    if (!*(BYTE *)0x75e540 || used <= 0 || used > LOS_MAX || !bk || n <= 0 || n > 4096 || IsBadReadPtr(bk, n * 4)) return 0;
+    memset(own, 0, sizeof own);
+    for (f = *(BYTE **)(m + 0x2404); f; f = *(BYTE **)f) {
+        i = (int)(f - m);
+        if (f < m || i >= LOS_MAX * 12 || i % 12 || own[i / 12] || ++nf > LOS_MAX) return 0;   /* no es lo esperado: no tocar */
+        own[i / 12] = 2;
+    }
+    if (used + nf > LOS_MAX) return 0;
+    for (b = 0; b < n; b++)
+        for (node = bk[b]; node && !IsBadReadPtr(node, 12); node = (DWORD *)node[2]) {
+            BYTE *c = (BYTE *)node[0];
+            if (!c || IsBadReadPtr(c, 0x2c)) continue;
+            seen++;
+            i = *(int *)(c + 0x28);
+            if (i >= 0 && i < LOS_MAX && !own[i]) own[i] = 1;
+        }
+    if (!seen) return 0;   /* nivel a medio cargar */
+    for (i = 0; i < used + nf; i++)
+        if (!own[i]) { int k = i; ((void (__thiscall *)(void *, int *))0x620290)(m, &k); freed++; }
+    return freed;
+}
+static void los_tick(void)
+{
+    static DWORD last;
+    static int told;
+    int was, n;
+    if (GetTickCount() - last < 1000 || net_block() || IsBadReadPtr((void *)0x8052f8, 0x2408)) return;
+    last = GetTickCount();
+    was = los_used();
+    n = los_gc();
+    if (n && (n >= 20 || told < 40)) { char m[120]; told++; snprintf(m, sizeof m, "huecos de impacto: %%d devueltos (%d en uso de %d)", was, LOS_MAX); logr(m, n); }
+}
+/* 1 si no queda sitio para otro soldado */
+static int los_full(void)
+{
+    if (los_used() < LOS_MAX - LOS_KEEP) return 0;
+    los_gc();
+    return los_used() >= LOS_MAX - LOS_KEEP;
+}
+/* lo lleva a cuestas algun jugador (personaje del servidor +0x184) */
+static int is_carried(DWORD guid)
+{
+    DWORD *list = (DWORD *)0x75a378, **bk = (DWORD **)list[0], *node;
+    int b, n = (int)list[1];
+    if (!bk || n <= 0 || n > 4096 || IsBadReadPtr(bk, n * 4)) return 0;
+    for (b = 0; b < n; b++)
+        for (node = bk[b]; node && !IsBadReadPtr(node, 12); node = (DWORD *)node[2]) {
+            BYTE *o = (BYTE *)node[0];
+            if (o && !IsBadReadPtr(o, 0x188) && *(DWORD *)o == 0x7197f8 && *(DWORD *)(o + 0x184) == guid) return 1;
+        }
+    return 0;
+}
+/* ---- Repaso de los caidos ----
+ * Todo soldado creado aqui, aliado o enemigo, queda apuntado hasta que no quede de el ni la IA ni el cuerpo. No depende de los
+ * huecos de g_raGuid y g_enGuid, que se olvidan de uno si se cambia de bando, si otro ocupa su sitio o si se carga un punto de
+ * control. A los g_enGone segundos de caer se le retira (salvo que lo lleven a cuestas) y, si el cuerpo no se va con el, se
+ * vuelve a pedir. Los soldados del propio nivel no se tocan nunca: puede necesitarlos un objetivo */
+#define N_MADE 2048
+static struct { DWORD guid, fell; BYTE *obj; int type, tries; } g_made[N_MADE];
+static void made_add(DWORD guid, int type)
+{
+    int i;
+    for (i = 0; i < N_MADE && g_made[i].guid; i++) ;
+    if (i == N_MADE) { logr("caidos: lista llena, guid %d sin apuntar", guid); return; }
+    memset(&g_made[i], 0, sizeof g_made[i]);
+    g_made[i].type = type; g_made[i].obj = npc_by_guid(guid); g_made[i].guid = guid;
+}
+/* sitio en la cola de cuerpos por quitar; -1 si ese ya esta en ella o no cabe */
+static int dead_slot(DWORD guid)
+{
+    int i, k = -1;
+    for (i = 0; i < N_ALL; i++) {
+        if (g_raDead[i].guid == guid) return -1;
+        if (k < 0 && !g_raDead[i].guid) k = i;
+    }
+    return k;
+}
+static void made_tick(void)
+{
+    static DWORD last, told;
+    static int gone;
+    DWORD now = GetTickCount();
+    int i, k, room;
+    if (now - last < 200) return;
+    last = now;
+    room = del_room();
+    for (i = 0; i < N_MADE; i++) {
+        DWORD guid = g_made[i].guid;
+        BYTE *o;
+        float *hp;
+        if (!guid) continue;
+        if (!(o = npc_by_guid(guid))) {   /* la IA ya no esta: que tampoco quede el cuerpo */
+            BYTE *b = ((BYTE *(__thiscall *)(void *, DWORD, int))0x464d00)((void *)0x75a340, guid, 1);
+            if (!b || IsBadReadPtr(b, 0x420) || *(DWORD *)b != 0x710a28 || *(DWORD *)(b + 0xcc) != guid) { g_made[i].guid = 0; continue; }
+            if ((k = dead_slot(guid)) < 0) continue;
+            if (++g_made[i].tries > 5) { logr("caidos: el cuerpo de %d no se deja quitar", guid); g_made[i].guid = 0; continue; }
+            logr("caidos: cuerpo suelto, guid %d", guid);
+            g_raDead[k].t = now; g_raDead[k].guid = guid;
+            continue;
+        }
+        if (*(int *)(o + 0x178) != g_made[i].type && g_made[i].obj != o) { g_made[i].guid = 0; continue; }   /* guid reutilizado: no es nuestro */
+        g_made[i].obj = o;
+        if (!(hp = npc_hp(o)) || *hp > 0.f) { g_made[i].fell = 0; continue; }
+        if (!g_made[i].fell) { g_made[i].fell = now ? now : 1; continue; }
+        if (!g_enGone || now - g_made[i].fell < (DWORD)g_enGone * 1000 || room <= 0 || is_carried(guid)) continue;
+        if ((k = dead_slot(guid)) >= 0 && npc_remove(o, guid, k)) { gone++; room--; }
+        g_made[i].fell = now ? now : 1;   /* si aun sigue, otro intento dentro de g_enGone segundos */
+    }
+    if (gone && now - told > 10000) { logr("caidos: %d retirados", gone); gone = 0; told = now; }
 }
 static void ra_apply(BYTE *p)
 {
@@ -1563,14 +2158,18 @@ static void ra_apply(BYTE *p)
     for (i = 0; i < 2; i++) {
         BYTE *nd, *ptr, *o;
         const float *m;
-        int who, raw;
+        int who, raw, map;
         float x, y, z, l, a;
         DWORD guid;
         void *ws;
         char msg[256];
         if (g_raQout[i] == g_raQin[i] || local_at(i) != p) continue;
         if (ra_alive() >= g_raMax) { __sync_lock_test_and_set(&g_raQout[i], g_raQin[i]); continue; }
-        who = g_raQ[i][g_raQout[i] % N_REQ]; raw = who >> 8; who &= 0xff;
+        if (los_full()) {
+            __sync_lock_test_and_set(&g_raQout[i], g_raQin[i]);
+            logr("aliado: el mapa esta lleno (%d huecos en uso)", los_used()); snprintf(g_msg, sizeof g_msg, "El mapa esta lleno: no caben mas soldados"); continue;
+        }
+        who = g_raQ[i][g_raQout[i] % N_REQ]; raw = who >> 8 & 0x7f; map = who >> 15; who &= 0xff;
         __sync_fetch_and_add(&g_raQout[i], 1);   /* uno por fotograma */
         nd = body_of_player(i); ws = wsys_of(i);
         if (!nd || !ws || IsBadReadPtr(nd, 0x38) || !*(void **)0x78150c) continue;
@@ -1581,11 +2180,18 @@ static void ra_apply(BYTE *p)
         {
             float me[3], to[3];
             memcpy(me, nd + 8, 12);
-            if (!ra_place(me, m[0] / l, m[6] / l, to)) { logr("aliado: no hay sitio libre cerca (%d creados)", g_raCount); snprintf(g_msg, sizeof g_msg, "No hay sitio libre cerca"); continue; }
+            if (map) {
+                char lv[12];
+                level_base(lv, sizeof lv);
+                if (!en_point_of(lv, 1, 1, 0, 2, to)) {
+                    __sync_lock_test_and_set(&g_raQout[i], g_raQin[i]);
+                    logr("aliado: sin puntos libres en el mapa (%d creados)", g_raCount); snprintf(g_msg, sizeof g_msg, "No hay puntos libres lejos de ti y del rival"); continue;
+                }
+            } else if (!ra_place(me, m[0] / l, m[6] / l, to)) { logr("aliado: no hay sitio libre cerca (%d creados)", g_raCount); snprintf(g_msg, sizeof g_msg, "No hay sitio libre cerca"); continue; }
             x = to[0]; y = to[1]; z = to[2];
             memcpy(g_new[g_newN % 64].p, to, 12); g_new[g_newN++ % 64].t = GetTickCount();
         }
-        a = atan2f(m[2], m[8]) * 0.5f;
+        a = map ? en_rand(6283) * 0.0005f : atan2f(m[2], m[8]) * 0.5f;
         guid = ((DWORD (__cdecl *)(void))0x456330)();
         memcpy(buf, g_raTpl, 804); memset(buf + 804, 0, 64);
         *(DWORD *)(buf + 16) = *(DWORD *)(buf + 168) = *(DWORD *)(buf + 612) = guid;
@@ -1611,11 +2217,12 @@ static void ra_apply(BYTE *p)
             if (slot >= 0) {
                 g_raBorn[slot] = GetTickCount(); g_raDraw[slot] = 0;
                 g_raType[slot] = g_ra[who].t; g_raObj[slot] = npc_by_guid(guid);
-                g_raLead[slot] = g_raFollow ? ((DWORD *)ws)[1] : LEAD_FREE;
+                g_raLead[slot] = g_raFollow && !map ? ((DWORD *)ws)[1] : LEAD_FREE;
                 g_raGren[slot] = 0;
                 g_raStay[slot] = 0; g_huGuid[slot] = g_huBad[slot] = 0; g_huStill[slot] = GetTickCount();
                 g_raSeq[slot] = g_raCount;
                 g_raGuid[slot] = guid;
+                made_add(guid, g_raType[slot]);
             }
             g_raCount++;
         }
@@ -1632,12 +2239,476 @@ static void ra_value(int sub, char *out, int n)
     else if (sub == -63) snprintf(out, n, "%s", g_raFollow ? "SI" : "NO");
     else if (sub == -70) { if (g_raMax >= 1000) snprintf(out, n, "< sin limite >"); else snprintf(out, n, "< %d >", g_raMax); }
     else if (sub == -71) snprintf(out, n, "< %d >", g_raBatch);
+    else if (sub == -79) snprintf(out, n, "< %d >", g_raMapBatch);
     else if (sub == -73) snprintf(out, n, "%d", N_FIVE * g_raBatch);
     else if (sub == -75) snprintf(out, n, "%d", N_RA * g_raBatch);
     else if (sub == -74) snprintf(out, n, "%d", N_OSS * g_raBatch);
     else if (sub == -72) snprintf(out, n, "< %s >", g_aimName[g_raAim]);
     else if (sub == -77) snprintf(out, n, "%s", g_raHunt ? "SI" : "NO");
     else if (sub == -66) snprintf(out, n, "%s", g_raImmortal ? "SI" : "NO");
+    else out[0] = 0;
+}
+/* modelos que se anaden: los accesorios, en todas las misiones; los soldados, donde ese bando no sale o trae menos de 5 distintos */
+#define EN_FEW 5
+static const char *const g_enMod[2][12] = {
+    {"german_soldier1", "german_soldier2", "german_soldier3", "german_soldier4", "german_soldier5",
+     "ss_elite1", "ss_elite2", "ss_elite3", "ss_elite4", "ss_elite5"},
+    {"russian_soldier1", "russian_soldier2", "russian_soldier3", "russian_soldier4", "russian_soldier5",
+     "NKVD6", "NKVD8", "NKVD9", "NKVD10"}};
+/* los uniformes que solo salen en Karlshorst (level01a), en todas las misiones: tipo, modelo */
+static const struct { int t; const char *skin; } g_enKar[] = {{124, "GTankCrew"}, {125, "RTankCrew"}, {123, "1aNKVD"}};
+static const char *const g_enAcc[] = {
+    "ghelm", "gcap", "ghat", "sshelm", "gback1", "gback2", "gback3", "gback4", "backpack",
+    "rhelm1", "rhelm2", "rhat1", "rhat4", "rcap", "rcap2", "rback1", "rback8", "rback9", "rback10",
+    "rfpack1", "rfpack2", "rfpack4", "rfpack5"};
+/* arma, municion (tipo y cantidad), cargador puesto y donde se ve si va colgada. Igual que los de fabrica: los subfusiles van en
+ * la mano y cargados; el resto, a la espalda y con las manos vacias (35) hasta que ven a alguien */
+static const struct { int t, ammo, n, mag, at; DWORD show; } g_enW[] = {
+    {25, 4, 64, 32, 240, 0x33375f}, {26, 5, 150, 0, 256, 0x331598}, {32, 2, 55, 0, 252, 0xbf8e0f5f},     /* MP-40, MG-42, Kar98k */
+    {24, 3, 142, 71, 240, 0x31313da7}, {27, 6, 141, 0, 256, 0x2f1fd2}, {31, 2, 45, 0, 252, 0x63bc041}};   /* PPSh-41, DP-28, M91 */
+static const BYTE g_enAuto[2][3] = {{0, 1}, {3, 1, 4}}, g_enRifle[2] = {2, 5};   /* por bando: automaticas (a partes iguales) y su rifle */
+static const int g_enAutoN[2] = {2, 3};
+#define EN_RIFLE 20   /* % que lleva rifle */
+static DWORD en_rand(DWORD n)
+{
+    static DWORD x;
+    if (!x) { LARGE_INTEGER q; QueryPerformanceCounter(&q); x = q.LowPart | 1; }
+    x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+    return n ? (x >> 3) % n : 0;
+}
+static int en_weapon(int side)
+{
+    return en_rand(100) < EN_RIFLE ? g_enRifle[side] : g_enAuto[side][en_rand(g_enAutoN[side])];
+}
+static int skin_loaded(DWORD hash)
+{
+    DWORD i;   /* como 0x42fb50, pero con el hash del nombre ya hecho */
+    return ((char (__thiscall *)(void *, DWORD, int, DWORD *))0x404090)(*(void **)0x77bdd8, hash, 0, &i) != 0;
+}
+static const char *type_skin(int t) { return ((const char **)0x726014)[t]; }
+static int type_loaded(int t) { return t > 0 && t < 127 && ((void *(__cdecl *)(const char *))0x42fb50)(type_skin(t)) != NULL; }
+static void level_base(char *out, int n)
+{
+    const char *l = level_name(), *a = strrchr(l, 92), *b = strrchr(l, '/');
+    int i;
+    if (b > a) a = b;
+    if (a) l = a + 1;
+    for (i = 0; i < n - 1 && l[i] && l[i] != '.'; i++) out[i] = (char)(l[i] >= 'A' && l[i] <= 'Z' ? l[i] + 32 : l[i]);
+    out[i] = 0;
+}
+static int en_native(const char *lv, int side)   /* side 0 = cualquiera */
+{
+    int i;
+    for (i = 0; i < g_soldN; i++) if ((!side || g_sold[i].side == side) && !strcmp(g_sold[i].lv, lv)) return 1;
+    return 0;
+}
+static int type_side(int t) { return ((const int *)0x72620c)[t]; }
+/* tipos de soldado de un bando: los del nivel (lv) o todos (NULL). Se mira el bando del tipo: level01a tiene dos tanquistas
+ * rusos puestos en el bando aleman */
+static int en_types(const char *lv, int side, BYTE *out)
+{
+    BYTE seen[127];
+    int i, n = 0;
+    memset(seen, 0, sizeof seen);
+    for (i = 0; i < g_soldN; i++) {
+        int t = g_sold[i].type;
+        if (g_sold[i].side != side || t < 1 || t > 126 || seen[t] || type_side(t) != side || (lv && strcmp(g_sold[i].lv, lv))) continue;
+        seen[t] = 1; out[n++] = (BYTE)t;
+    }
+    return n;
+}
+static DWORD name_hash(const char *n)
+{
+    DWORD h = 0;
+    for (; *n; n++) h = h * 31 + (BYTE)(*n >= 'A' && *n <= 'Z' ? *n + 32 : *n);
+    return h;
+}
+/* anclaje de un modelo por su hash: modelo +0x38 cuantos, +0x3c lista de 0x44 bytes, hash en +0x34. NULL = no lo tiene */
+static DWORD *model_mount(const char *skin, DWORD hash)
+{
+    BYTE *m = skin && *skin ? ((BYTE *(__cdecl *)(const char *))0x42fb50)(skin) : NULL, *l;
+    int i, n;
+    if (!m || IsBadReadPtr(m, 0x40)) return NULL;
+    n = *(int *)(m + 0x38); l = *(BYTE **)(m + 0x3c);
+    if (n <= 0 || n > 200 || !l || IsBadReadPtr(l, n * 0x44)) return NULL;
+    for (i = 0; i < n; i++) if (*(DWORD *)(l + i * 0x44 + 0x34) == hash) return (DWORD *)(l + i * 0x44 + 0x34);
+    return NULL;
+}
+static const char *type_skin(int t);
+static int type_side(int t);
+/* Errata del juego: el gorro se cuelga del anclaje "hel" (0x7599c0), pero los cinco russian_soldier lo llevan con el nombre
+ * "helmet" (mismo hueso y mismo sitio), asi que nunca se les ve, tampoco en la campana. Se corrige en memoria */
+static void mounts_fix(void)
+{
+    DWORD good = name_hash("hel"), bad = name_hash("helmet"), *p, old;
+    int t, n = 0;
+    if (((PFN_CHEAT)0x60d650)() && !net_coop()) return;
+    for (t = 1; t < 127; t++) {
+        if (type_side(t) != 2 && type_side(t) != 3) continue;
+        if (model_mount(type_skin(t), good) || !(p = model_mount(type_skin(t), bad))) continue;
+        if (!VirtualProtect(p, 4, PAGE_READWRITE, &old)) continue;
+        *p = good; n++;
+        VirtualProtect(p, 4, old, &old);
+    }
+    if (n) logr("enemigos: anclaje del gorro corregido en %d modelos", n);
+}
+static int en_load(const char *name)   /* 1 anadido, 0 ya estaba, -1 falta */
+{
+    char full[MAX_PATH], rel[96];
+    if (((void *(__cdecl *)(const char *))0x42fb50)(name)) return 0;
+    snprintf(full, sizeof full, "%sresearch\\modelos\\%s.asr", g_dir, name);
+    snprintf(rel, sizeof rel, "scripts\\research\\modelos\\%s.asr", name);
+    if (GetFileAttributesA(full) == INVALID_FILE_ATTRIBUTES) return -1;
+    ((char (__cdecl *)(const char *, int))0x43ffa0)(rel, 0);
+    return ((void *(__cdecl *)(const char *))0x42fb50)(name) ? 1 : -1;
+}
+/* al cargar un nivel (hkLevelLoaded) */
+static void en_models(void)
+{
+    char lv[12];
+    BYTE ty[127];
+    int s, i, r, n = 0, bad = 0;
+    memset(g_enGuid, 0, sizeof g_enGuid);
+    memset(g_enWant, 0, sizeof g_enWant);
+    __sync_lock_test_and_set(&g_enReq[0], 0); __sync_lock_test_and_set(&g_enReq[1], 0);
+    if (!g_soldN || (((PFN_CHEAT)0x60d650)() && !net_coop())) return;
+    level_base(lv, sizeof lv);
+    if (!en_native(lv, 0)) return;   /* no es una mision */
+    for (s = 0; s < 2; s++)
+        if (en_types(lv, s + 2, ty) < EN_FEW)
+            for (i = 0; i < 12 && g_enMod[s][i]; i++) { r = en_load(g_enMod[s][i]); n += r > 0; bad += r < 0; }
+    for (i = 0; i < 3; i++) { r = en_load(g_enKar[i].skin); n += r > 0; bad += r < 0; }
+    for (i = 0; i < (int)(sizeof g_enAcc / sizeof g_enAcc[0]); i++) { r = en_load(g_enAcc[i]); n += r > 0; bad += r < 0; }
+    logr("enemigos: %d modelos anadidos al nivel", n);
+    if (bad) logr("enemigos: %d modelos sin cargar (PrepararAliados.bat)", bad);
+}
+/* distancia al jugador mas cercano y si alguno ve el punto (nada del escenario entre su camara y la cabeza) */
+static float en_far(const float *p, int *seen)
+{
+    float best = 1e9f;
+    int i;
+    *seen = 0;
+    for (i = 0; i < 2; i++) {
+        BYTE *l = local_at(i), *nd = l ? body_of_player(i) : NULL;
+        int *cam = l ? *(int **)(l + 0x64) : NULL;
+        float dx, dy, dz, d;
+        if (!nd) continue;
+        dx = p[0] - *(float *)(nd + 8); dy = p[1] - *(float *)(nd + 0xc); dz = p[2] - *(float *)(nd + 0x10);
+        d = sqrtf(dx * dx + dy * dy + dz * dz);
+        if (d < best) best = d;
+        if (cam && !IsBadReadPtr(cam, 4) && *cam >= 0 && *cam <= 7) {
+            const float *c = (const float *)(0x7716f8 + 0x74 * *cam);
+            dx = p[0] - c[0]; dy = p[1] - 1.6f - c[1]; dz = p[2] - c[2];
+            d = sqrtf(dx * dx + dy * dy + dz * dz);
+            if (ray_dist(c[0], c[1], c[2], dx, dy, dz, d, 1) > d - 0.3f) *seen = 1;
+        }
+    }
+    if (net_coop()) {   /* los jugadores de otros PC: personajes del servidor (vtabla 0x7197f8 en 0x75a378); vista, desde su cabeza */
+        DWORD *list = (DWORD *)0x75a378, **bk = (DWORD **)list[0], *node;
+        int b, n = (int)list[1];
+        if (bk && n > 0 && n <= 100000 && !IsBadReadPtr(bk, n * 4))
+            for (b = 0; b < n; b++)
+                for (node = bk[b]; node && !IsBadReadPtr(node, 12); node = (DWORD *)node[2]) {
+                    BYTE *o = (BYTE *)node[0];
+                    float q[3], dx, dy, dz, d;
+                    if (!o || IsBadReadPtr(o, 0x1ec) || *(DWORD *)o != 0x7197f8 || !ent_pos(o, q)) continue;
+                    dx = p[0] - q[0]; dy = p[1] - q[1]; dz = p[2] - q[2];
+                    d = sqrtf(dx * dx + dy * dy + dz * dz);
+                    if (d < best) best = d;
+                    if (d > 1.f && ray_dist(q[0], q[1] - 1.6f, q[2], dx, dy, dz, d, 1) > d - 0.3f) *seen = 1;
+                }
+    }
+    return best;
+}
+/* donde quepa de pie: el punto exacto o, si esta ocupado o muy justo, hasta 2,7 m alrededor sin cruzar paredes */
+static int en_fit(const float *p, float *to)
+{
+    int r, k;
+    for (r = 0; r < 4; r++)
+        for (k = 0; k < (r ? 8 : 1); k++) {
+            float dx = cosf(k * 0.7854f) * r * 0.9f, dz = sinf(k * 0.7854f) * r * 0.9f;
+            if (!occ_free(p[0] + dx, p[1], p[2] + dz)) continue;
+            if (r && ray_dist(p[0], p[1] - 1.f, p[2], dx, 0.f, dz, r * 0.9f, 1) < r * 0.9f - 0.01f) continue;
+            if (!body_fits(p[0] + dx, p[1], p[2] + dz, &to[1])) continue;
+            to[0] = p[0] + dx; to[2] = p[2] + dz;
+            return 1;
+        }
+    return 0;
+}
+/* un punto de aparicion del nivel para ese bando (o de cualquiera, si no tiene): lejos y sin que se vea; si no puede ser, solo lejos */
+/* soldados vivos y despiertos de otro bando (los neutrales no cuentan): nadie aparece cerca de ellos */
+static float g_rival[1024][3];
+static int g_rivalN;
+static void rivals_scan(int team)
+{
+    DWORD *list = (DWORD *)0x75a35c, **bk = (DWORD **)list[0];
+    int b, n = (int)list[1];
+    g_rivalN = 0;
+    if (!bk || n <= 0 || n > 100000 || IsBadReadPtr(bk, n * 4)) return;
+    for (b = 0; b < n; b++) {
+        DWORD *node;
+        for (node = bk[b]; node && !IsBadReadPtr(node, 12); node = (DWORD *)node[2]) {
+            BYTE *o = (BYTE *)node[0];
+            float *hp;
+            if (g_rivalN >= 1024 || !o || IsBadReadPtr(o, 0x328) || *(DWORD *)o != 0x714b98) continue;
+            if (!*(int *)(o + 8) || *(int *)(o + 8) == team || (*(DWORD *)(o + 0xc) & 1) || !(hp = npc_hp(o)) || *hp <= 0.f) continue;
+            if (ent_pos(o, g_rival[g_rivalN])) g_rivalN++;
+        }
+    }
+}
+static int rival_near(const float *p, float r)
+{
+    int i;
+    for (i = 0; i < g_rivalN; i++) {
+        float dx = p[0] - g_rival[i][0], dy = p[1] - g_rival[i][1], dz = p[2] - g_rival[i][2];
+        if (dx * dx + dy * dy + dz * dz < r * r) return 1;
+    }
+    return 0;
+}
+static const SOLD *en_point_of(const char *lv, int side, int any, int p0, int p1, float *to)
+{
+    static const float apart[3] = {40.f, 30.f, 20.f};   /* metros al rival mas cercano en cada vuelta; nunca menos de 20 */
+    static short idx[8000];
+    int n = 0, i, k, pass;
+    for (i = 0; i < g_soldN; i++) if ((any || g_sold[i].side == side) && !strcmp(g_sold[i].lv, lv)) idx[n++] = (short)i;
+    for (i = n - 1; i > 0; i--) { short t = idx[i]; k = (int)en_rand(i + 1); idx[i] = idx[k]; idx[k] = t; }
+    occ_scan();
+    rivals_scan(side);
+    for (pass = p0; pass <= p1; pass++) {
+        g_rays = 0;
+        for (i = 0; i < n && g_rays < 4000; i++) {
+            int seen;
+            float d;
+            if (rival_near(g_sold[idx[i]].pos, apart[pass] + 2.7f)) continue;   /* 2,7 = lo que puede moverse en en_fit */
+            d = en_far(g_sold[idx[i]].pos, &seen);
+            if (d < (pass < 2 ? 30.f : 12.f) || (!pass && seen)) continue;
+            if (en_fit(g_sold[idx[i]].pos, to)) return &g_sold[idx[i]];
+        }
+    }
+    return NULL;
+}
+static const SOLD *en_point(const char *lv, int side, float *to)
+{
+    const SOLD *r = en_native(lv, side) ? en_point_of(lv, side, 0, 0, 1, to) : NULL;
+    if (!r) r = en_point_of(lv, side, 1, 0, 2, to);   /* los suyos estan ocupados o cerca del jugador: los del otro bando */
+    return r;
+}
+/* soldado al azar: su tipo, de los del nivel (o de todos los cargados, si trae pocos), y gorro, mochila y bolsas cada uno por
+ * su lado, de los que llevan los soldados de ese bando y tengan el modelo cargado. "respawn" se aprovecha para la cara (0 a 3) */
+#define EN_SHINY 4096   /* 1 de cada tantos sale con la cabeza descubierta, como un shiny */
+static int g_enHood;   /* el ultimo uniforme no tiene donde llevar gorro (ss_elite2 y 3: capucha) */
+static int en_uniform(const char *lv, int side, SOLD *u)
+{
+    static const BYTE pct[3] = {100, 75, 65};   /* mochila y bolsas; gorro o casco, siempre salvo EN_SHINY */
+    BYTE ty[127];
+    int n = en_types(lv, side, ty), i, k, part;
+    if (n < EN_FEW) n = en_types(NULL, side, ty);   /* ya incluye los de Karlshorst */
+    else for (i = 0; i < 3; i++) if (type_side(g_enKar[i].t) == side && !memchr(ty, g_enKar[i].t, n)) ty[n++] = (BYTE)g_enKar[i].t;
+    for (i = k = 0; i < n; i++) if (type_loaded(ty[i])) ty[k++] = ty[i];
+    if (!k) return 0;
+    memset(u, 0, sizeof *u);
+    u->side = (BYTE)side; u->type = ty[en_rand(k)]; u->respawn = (BYTE)en_rand(4);
+    g_enHood = !model_mount(type_skin(u->type), name_hash("hel"));
+    for (part = g_enHood; part < 3; part++) {
+        if (part ? en_rand(100) >= pct[part] : en_rand(EN_SHINY) == 0) continue;
+        for (i = 0; i < 3000; i++) {
+            const SOLD *q = &g_sold[en_rand(g_soldN)];
+            DWORD a = q->acc[part], b = part == 2 ? q->acc[3] : 0;
+            if (q->side != side || type_side(q->type) != side || (!a && !b) || (a && !skin_loaded(a)) || (b && !skin_loaded(b))) continue;
+            u->acc[part] = a;
+            if (part == 2) { u->acc[3] = b; u->acc[4] = q->acc[4]; }
+            break;
+        }
+    }
+    return 1;
+}
+static BYTE *put32(BYTE *q, DWORD v) { memcpy(q, &v, 4); return q + 4; }
+static BYTE *put_item(BYTE *q, DWORD st, DWORD v) { return put32(put32(put32(q, 0), st), v); }
+/* Ficha ENTI 0x8001: +380 marca 0x3036 y cuantos objetos lleva (u16), +384 manos (arma, casco, y dos veces lo que empuna),
+ * +388 objetos de 12 bytes {0, estado, cargadas << 24 | tipo << 16 | cantidad} y el resto. La de ejemplo lleva 3 objetos
+ * (acaban en +424); con casco (tipo 16) o granadas se alarga. Devuelve cuanto mide */
+static int en_build(BYTE *out, int s, const SOLD *u, int w, DWORD guid, const float *pos, const float *rot)
+{
+    const BYTE *tpl = g_enTpl[s];
+    int hat = u->acc[0] && skin_loaded(u->acc[0]), gren = 0, n, d, i, h = g_enW[w].mag ? g_enW[w].t : 35;
+    BYTE *q = out + 388;
+    DWORD gun = (DWORD)g_enW[w].mag << 24 | (DWORD)g_enW[w].t << 16 | 1;
+    memcpy(out, tpl, 388);
+    memset(out + 216, 0, 44);
+    /* +212: cara de 0 a 3 en los bits 1-2 y 5-6, siempre iguales. OJO con los bits 0 (gorro) y 20, 21 y 22 (mochila y bolsas):
+     * encendidos, el juego tira los accesorios de la ficha y los sortea el, segun el papel (0x510c10). Las dos fichas de
+     * ejemplo los traen encendidos: con ellas los alemanes salian siempre sin nada y los rusos, con boina o nada */
+    memcpy(&i, tpl + 212, 4);
+    put32(out + 212, ((DWORD)i & ~0x700067u) | (DWORD)(u->respawn & 3) * 0x22);
+    if (hat) put32(out + 216, u->acc[0]);
+    for (i = 1; i < 5; i++) if (u->acc[i] && skin_loaded(u->acc[i])) put32(out + 216 + 4 * i, u->acc[i]);
+    if (u->acc[2] == 0xf10f6abe || u->acc[3] == 0xf10f6abe) gren = 9;        /* si se le ven granadas, las lleva */
+    else if (u->acc[2] == 0xe61e67ea || u->acc[3] == 0xe61e67ea) gren = 10;
+    if (!g_enW[w].mag) put32(out + g_enW[w].at, g_enW[w].show);
+    out[384] = (BYTE)g_enW[w].t; out[385] = hat ? 16 : 0; out[386] = out[387] = (BYTE)h;
+    if (g_enW[w].mag) { q = put_item(q, 6, gun); q = put_item(q, 1, 0x230001); }
+    else { q = put_item(q, 1, 0x230001); q = put_item(q, 6, gun); }
+    if (gren) q = put_item(q, 4, (DWORD)gren << 16 | 2);
+    if (hat) q = put_item(q, 0, 0x100001);
+    q = put_item(q, 0, (DWORD)g_enW[w].ammo << 16 | (DWORD)g_enW[w].n);
+    n = (int)(q - out - 388) / 12; d = (n - 3) * 12;
+    put32(out + 380, 0x3036 | (DWORD)n << 16);
+    memcpy(q, tpl + 424, 804 - 424);
+    put32(out + 4, 804 + d);
+    put32(out + 16, guid); put32(out + 168, guid); put32(out + 612 + d, guid);
+    out[196] = (BYTE)u->type; out[197] = (BYTE)(u->type >> 8);
+    i = 7000 + (int)(guid % 50000);   /* puntos de paso: un id que no use el nivel */
+    out[456 + d] = (BYTE)i; out[457 + d] = (BYTE)(i >> 8);
+    put32(out + 700 + d, 0); put32(out + 704 + d, 999); put32(out + 716 + d, 999);
+    memcpy(out + 728 + d, pos, 12); memcpy(out + 740 + d, rot, 16);
+    return 804 + d;
+}
+static void en_spawn(int s)
+{
+    static BYTE buf[804 + 256];
+    char lv[12], m[200];
+    const SOLD *at;
+    SOLD u;
+    float to[3];
+    DWORD guid;
+    BYTE *ptr;
+    int w, k, slot = -1, size;
+    level_base(lv, sizeof lv);
+    if (los_full()) {
+        __sync_lock_test_and_set(&g_enReq[0], 0); __sync_lock_test_and_set(&g_enReq[1], 0);
+        snprintf(g_msg, sizeof g_msg, "El mapa esta lleno: no caben mas soldados"); logr("enemigos: el mapa esta lleno (%d huecos en uso)", los_used()); return;
+    }
+    if (!*(void **)0x78150c || !en_uniform(lv, s + 2, &u)) {
+        __sync_lock_test_and_set(&g_enReq[s], 0);
+        snprintf(g_msg, sizeof g_msg, "Faltan sus modelos en este nivel"); logr("enemigos: sin uniformes para el bando %d", s + 2); return;
+    }
+    if (!(at = en_point(lv, s + 2, to))) {
+        __sync_lock_test_and_set(&g_enReq[s], 0);
+        snprintf(g_msg, sizeof g_msg, "No hay puntos libres lejos de ti y del rival"); logr("enemigos: sin punto libre para el bando %d", s + 2); return;
+    }
+    for (k = 0; k < N_EN && slot < 0; k++) if (!en_mine(k)) slot = k;
+    for (k = 0; k < N_EN && slot < 0; k++) { float *hp = npc_hp(en_mine(k)); if (hp && *hp <= 0.f) slot = k; }   /* el sitio de un muerto */
+    if (slot < 0) { __sync_lock_test_and_set(&g_enReq[s], 0); snprintf(g_msg, sizeof g_msg, "Ya hay %d enemigos creados", N_EN); return; }
+    for (k = 0; k < 20; k++) { w = en_weapon(s); if (skin_loaded(g_enW[w].show)) break; }
+    if (k == 20) w = s ? 3 : 0;
+    guid = ((DWORD (__cdecl *)(void))0x456330)();
+    memset(buf, 0, sizeof buf);
+    size = en_build(buf, s, &u, w, guid, to, at->rot);
+    memcpy(g_new[g_newN % 64].p, to, 12); g_new[g_newN++ % 64].t = GetTickCount();
+    ptr = buf + 24;
+    ((void (__cdecl *)(DWORD, BYTE **))0x5a3660)(guid, &ptr);
+    g_enGuid[slot] = guid; g_enBorn[slot] = GetTickCount(); g_enType[slot] = u.type; g_enSide[slot] = s + 2;
+    g_enWant[slot] = (BYTE)(0x80 | (u.acc[0] != 0) | (u.acc[1] != 0) << 1 | (u.acc[2] != 0) << 2 | (u.acc[3] != 0) << 3);
+    made_add(guid, u.type);
+    k = N_SLOT + slot;
+    g_huGuid[k] = g_huBad[k] = 0; g_huStill[k] = g_enBorn[slot];
+    snprintf(m, sizeof m, "enemigo%s: guid %%d %s cara %d arma %d%s%s en (%.1f %.1f %.1f), leidos %d de %d bytes%s", net_coop() ? " (en red)" : "", type_skin(u.type), u.respawn, g_enW[w].t,
+             u.acc[0] ? " gorro" : g_enHood ? " capucha" : "", u.acc[1] ? " mochila" : "",
+             to[0], to[1], to[2], (int)(ptr - buf), size, en_mine(slot) ? "" : ": NO se creo");
+    logr(m, guid);
+    if (!u.acc[0] && !g_enHood && en_mine(slot)) {
+        snprintf(g_msg, sizeof g_msg, "SHINY! Un enemigo sin casco (1 de %d)", EN_SHINY);
+        logr("enemigos: SHINY, guid %d sin casco", guid); MessageBeep(MB_ICONASTERISK); menu_refresh();
+    }
+}
+/* mira en el cuerpo de cada enemigo nuevo si los accesorios estan colgados de verdad: cuerpo +0x17c, hashes en +4 y modelos
+ * en +0x44 (gorro, mochila, bolsas). Al acabar cada tanda deja el recuento en el registro */
+static void en_check(void)
+{
+    static int n, bare, want[4], got[4];
+    int i, k, left = 0;
+    for (i = 0; i < N_EN; i++) {
+        BYTE *b, *c;
+        DWORD age;
+        if (!g_enWant[i]) continue;
+        if (!en_mine(i)) { g_enWant[i] = 0; continue; }
+        age = GetTickCount() - g_enBorn[i];
+        if (age < 700) { left = 1; continue; }
+        b = ((BYTE *(__thiscall *)(void *, DWORD, int))0x464d00)((void *)0x75a340, g_enGuid[i], 1);
+        c = b && !IsBadReadPtr(b, 0x180) && *(BYTE **)(b + 0x34) ? *(BYTE **)(b + 0x17c) : NULL;
+        if (!c || IsBadReadPtr(c, 0x70)) { if (age < 10000) left = 1; else { g_enWant[i] = 0; bare++; } continue; }
+        for (k = 0; k < 4; k++) if (g_enWant[i] >> k & 1) { want[k]++; got[k] += *(DWORD *)(c + 0x44 + 4 * k) != 0; }
+        if ((g_enWant[i] & 1) && !*(DWORD *)(c + 0x44)) {
+            char m[160];
+            snprintf(m, sizeof m, "enemigos: guid %%d (%s) SIN el gorro que le tocaba, hash en su cuerpo %lx", type_skin(g_enType[i]), *(DWORD *)(c + 4));
+            logr(m, g_enGuid[i]);
+        }
+        g_enWant[i] = 0; n++;
+    }
+    if (!left && (n || bare)) {
+        char m[200];
+        snprintf(m, sizeof m, "enemigos: comprobados %%d cuerpos: gorro %d de %d, mochila %d de %d, bolsas %d de %d (%d sin cuerpo)",
+                 got[0], want[0], got[1], want[1], got[2] + got[3], want[2] + want[3], bare);
+        logr(m, n);
+        n = bare = 0; memset(want, 0, sizeof want); memset(got, 0, sizeof got);
+    }
+}
+static void en_tick(void)
+{
+    static DWORD last;
+    DWORD now = GetTickCount();
+    int i, s;
+    for (s = 0; s < 2; s++) if (g_enReq[s] > 0) { __sync_fetch_and_sub(&g_enReq[s], 1); en_spawn(s); break; }   /* uno por fotograma */
+    if (g_enDel) {   /* por tandas, y los que estuvieran en camino ya no salen */
+        static int total;
+        int room = del_room(), left = 0;
+        g_enReq[0] = g_enReq[1] = 0;
+        for (i = 0; i < N_EN; i++) {
+            BYTE *o = en_mine(i);
+            if (!o) continue;
+            if (room <= 0) left = 1;
+            else if (npc_remove(o, g_enGuid[i], N_SLOT + i)) { g_enGuid[i] = 0; room--; total++; }
+        }
+        if (!left) {
+            g_enDel = 0;
+            snprintf(g_msg, sizeof g_msg, total ? "Enemigos borrados: %d" : "No hay enemigos creados por ti", total);
+            logr("borrados %d enemigos", total);
+            total = 0; menu_refresh();
+        }
+    }
+    if (now - last < 200) return;
+    last = now;
+    en_check();
+    for (i = 0; i < N_EN; i++) {
+        BYTE *o = en_mine(i);
+        float *hp = o ? npc_hp(o) : NULL;
+        int aim = g_enAim;
+        if (!hp || *hp <= 0.f) continue;   /* a los caidos los retira made_tick */
+        *(int *)(o + 0xd4) = aim > 3 ? 3 : aim;   /* lo mismo que en los aliados (ra_tick) */
+        memcpy(o + 0xc0, g_aimMiss[aim], sizeof g_aimMiss[aim]);
+        *(int *)(o + 0xd8) = aim >= 3 ? 130 : 100;
+        *(int *)(o + 0xdc) = aim >= 3 ? 1600 : 100;
+        if (g_enHunt && now - g_enBorn[i] >= 3000) hunt_tick(o, N_SLOT + i, now);
+    }
+}
+static void en_action(int what)
+{
+    static const char *const nm[] = {"alemanes", "rusos", "alemanes y rusos"};
+    if (what == 4) { g_enHunt = !g_enHunt; snprintf(g_msg, sizeof g_msg, g_enHunt ? "Los enemigos saldran a cazar" : "Los enemigos se quedaran en su sitio"); return; }
+    if ((what >= 1 && what <= 3) || what == 6) { snprintf(g_msg, sizeof g_msg, "Cambia con izquierda / derecha"); return; }
+    if (((PFN_CHEAT)0x60d650)()) {   /* como los aliados: en el coop en red, solo el anfitrion */
+        if (!net_coop()) { snprintf(g_msg, sizeof g_msg, "En red solo en el coop ([Red] Aliados=1)"); return; }
+        if (!*(BYTE *)0x804a14) { snprintf(g_msg, sizeof g_msg, "En red solo los crea el anfitrion"); return; }
+    }
+    if (!local_at(0) || !g_oPlayerUpd) { snprintf(g_msg, sizeof g_msg, "Aun no hay jugador: entra en una mision"); return; }
+    if (what == 5) { __sync_lock_test_and_set(&g_enDel, 1); snprintf(g_msg, sizeof g_msg, "Borrando..."); return; }
+    if (!g_soldN) { snprintf(g_msg, sizeof g_msg, "Falta enemigos.dat: ejecuta PrepararAliados.bat"); return; }
+    if (g_enSel < 2) __sync_fetch_and_add(&g_enReq[g_enSel], g_enBatch);
+    else {   /* mitad y mitad; el que sobra, una vez de cada bando */
+        static int odd;
+        int a = g_enBatch / 2 + (g_enBatch & 1 & (odd ^= g_enBatch & 1));
+        __sync_fetch_and_add(&g_enReq[0], a); __sync_fetch_and_add(&g_enReq[1], g_enBatch - a);
+    }
+    snprintf(g_msg, sizeof g_msg, "%d %s en camino (habia %d)", g_enBatch, nm[g_enSel], en_alive());
+}
+static void en_value(int sub, char *out, int n)
+{
+    static const char *const nm[] = {"alemanes", "rusos", "los dos"};
+    if (sub == -81) snprintf(out, n, "< %s >", nm[g_enSel]);
+    else if (sub == -82) snprintf(out, n, "< %d >", g_enBatch);
+    else if (sub == -83) snprintf(out, n, "< %s >", g_aimName[g_enAim]);
+    else if (sub == -84) snprintf(out, n, "%s", g_enHunt ? "SI" : "NO");
+    else if (sub == -86) { if (g_enGone) snprintf(out, n, "< a los %d s >", g_enGone); else snprintf(out, n, "< NO >"); }
     else out[0] = 0;
 }
 __attribute__((used)) static void __cdecl player_upd(BYTE *p)
@@ -1647,8 +2718,13 @@ __attribute__((used)) static void __cdecl player_upd(BYTE *p)
     ra_delete_tick();
     ra_bodies_tick();
     ra_tick();
+    en_tick();
+    made_tick();
+    los_tick();
     tp_apply(p);
     nc_apply(p);
+    lean_tick(p);
+    aim_tick(p);
     bits_apply(p);
     god_tick();
     if (g_local != p) {
@@ -1718,11 +2794,20 @@ static void menu_select(void)
     }
     else if (e->sub == -22) god_toggle();
     else if (e->sub == -25) nc_toggle();
+    else if (e->sub == -27) {
+        g_aimOn = !g_aimOn;
+        snprintf(g_msg, sizeof g_msg, g_aimOn ? "Apuntar al hombro: manten la tecla (Espacio)" : "Apuntar al hombro desactivado");
+    }
+    else if (e->sub == -26) {
+        g_leanOn = !g_leanOn;
+        snprintf(g_msg, sizeof g_msg, g_leanOn ? "Asomarse: Ctrl+A izquierda, Ctrl+D derecha (parado)" : "Asomarse desactivado");
+    }
     else if (e->sub == -23) player_toggle();
     else if (e->sub == -24) {
         g_names = !g_names;
         snprintf(g_msg, sizeof g_msg, g_names ? "Nombre al apuntar: siempre" : "Nombre al apuntar: como en el juego");
     }
+    else if (e->sub <= -80) { en_action(-80 - e->sub); logr(g_msg, 0); }
     else if (e->sub <= -60) { ra_action(-60 - e->sub); logr(g_msg, 0); }
     else if (e->sub <= -50) tp_action(-50 - e->sub);
     else if (e->sub <= -40) bit_toggle(-40 - e->sub, e->label);
@@ -1779,9 +2864,11 @@ static void menu_paint(HWND h)
         else if (e->sub == -21) text(dc, 12, y, MW - 24, ROWH, e->qty ? "SI" : "NO", on ? RGB(120, 18, 18) : RGB(200, 160, 60), DT_RIGHT);
         else if (e->sub == -22) text(dc, 12, y, MW - 24, ROWH, g_godOn[sel_player()] ? "SI" : "NO", on ? RGB(120, 18, 18) : RGB(200, 160, 60), DT_RIGHT);
         else if (e->sub == -25) text(dc, 12, y, MW - 24, ROWH, g_ncOn[sel_player()] ? "SI" : "NO", on ? RGB(120, 18, 18) : RGB(200, 160, 60), DT_RIGHT);
+        else if (e->sub == -26) text(dc, 12, y, MW - 24, ROWH, g_leanOn ? "SI" : "NO", on ? RGB(120, 18, 18) : RGB(200, 160, 60), DT_RIGHT);
+        else if (e->sub == -27) text(dc, 12, y, MW - 24, ROWH, g_aimOn ? "SI" : "NO", on ? RGB(120, 18, 18) : RGB(200, 160, 60), DT_RIGHT);
         else if (e->sub == -24) text(dc, 12, y, MW - 24, ROWH, g_names ? "SI" : "NO", on ? RGB(120, 18, 18) : RGB(200, 160, 60), DT_RIGHT);
         else if (e->sub <= -60) {
-            ra_value(e->sub, buf, sizeof buf);
+            if (e->sub <= -80) en_value(e->sub, buf, sizeof buf); else ra_value(e->sub, buf, sizeof buf);
             text(dc, 12, y, MW - 24, ROWH, buf, on ? RGB(120, 18, 18) : RGB(200, 160, 60), DT_RIGHT);
         }
         else if (e->sub <= -50) ;
@@ -1901,6 +2988,17 @@ static DWORD WINAPI menu_thread(LPVOID p)
             }
             if ((lf || rt) && e->sub == -61) { g_raSel = (g_raSel + (rt ? 1 : N_RA - 1)) % N_RA; redraw = 1; }
             if ((lf || rt) && e->sub == -62) { g_rawSel = (g_rawSel + (rt ? 1 : N_RAW - 1)) % N_RAW; redraw = 1; }
+            if ((lf || rt) && e->sub == -81) { g_enSel = (g_enSel + (rt ? 1 : 2)) % 3; redraw = 1; }
+            if ((lf || rt) && e->sub == -83) { g_enAim = (g_enAim + (rt ? 1 : 4)) % 5; redraw = 1; }
+            if ((lf || rt) && e->sub == -82) { g_enBatch = map_batch(g_enBatch, rt); redraw = 1; }
+            if ((lf || rt) && e->sub == -86) {
+                static const int v[] = {0, 3, 5, 10, 20, 30, 60};
+                int k = 0;
+                while (k < 6 && v[k] != g_enGone) k++;
+                g_enGone = v[(k + (rt ? 1 : 6)) % 7];
+                redraw = 1;
+            }
+            if ((lf || rt) && e->sub == -79) { g_raMapBatch = map_batch(g_raMapBatch, rt); redraw = 1; }
             if ((lf || rt) && e->sub == -72) {
                 g_raAim = (g_raAim + (rt ? 1 : 4)) % 5;
                 redraw = 1;
@@ -1923,7 +3021,7 @@ static DWORD WINAPI menu_thread(LPVOID p)
             {
                 /* mantener Enter repite en las dos opciones de aparecer aliados */
                 static DWORD t5;
-                int again = k5 && w5 && (e->sub == -60 || e->sub == -73 || e->sub == -74 || e->sub == -75) && GetTickCount() - t5 > 400;
+                int again = k5 && w5 && (e->sub == -60 || e->sub == -73 || e->sub == -74 || e->sub == -75 || e->sub == -78 || e->sub == -80) && GetTickCount() - t5 > 400;
                 if ((k5 && !w5) || again) { t5 = GetTickCount(); menu_select(); redraw = 1; }
             }
             if (k0 && !w0 && g_depth > 0) { g_cur = g_back[--g_depth]; redraw = 1; }
@@ -2127,7 +3225,9 @@ static char __cdecl hkLevelLoaded(void)
     int i;
     memset(g_fol, 0, sizeof g_fol);
     memset(g_raDead, 0, sizeof g_raDead);
-    memset(g_raGuid, 0, sizeof g_raGuid);   /* nivel nuevo: los aliados creados ya no existen y su guid se reutiliza */
+    memset(g_raGuid, 0, sizeof g_raGuid);   /* nivel nuevo: los creados ya no existen y su guid se reutiliza */
+    memset(g_enGuid, 0, sizeof g_enGuid);
+    memset(g_made, 0, sizeof g_made);
     if (g_extraN && (!((PFN_CHEAT)0x60d650)() || net_coop()) && !(lv && !IsBadReadPtr(lv, 1) && (strstr(lv, "frontend") || strstr(lv, "Frontend"))))
         for (i = 0; i < g_extraN; i++) {
             char rel[96], full[MAX_PATH], m[200];
@@ -2143,6 +3243,8 @@ static char __cdecl hkLevelLoaded(void)
             snprintf(m, sizeof m, "modelos: %s en %.60s: %s (%%d)", g_extra[i], lv ? lv : "?", r);
             logr(m, i);
         }
+    en_models();
+    mounts_fix();
     return ((PFN_CHEAT)0x60d6a0)();
 }
 static void models_init(const char *ini)
@@ -2162,7 +3264,7 @@ static void models_init(const char *ini)
     }
     for (q = strtok(v, " ,\t"); q && *q != ';' && g_extraN < 32; q = strtok(NULL, " ,\t"))
         if (strlen(q) < sizeof g_extra[0] && !strpbrk(q, "%\\/:.")) strcpy(g_extra[g_extraN++], q);
-    if (!g_extraN) return;
+    if (!g_extraN && !g_soldN) return;
     if (IsBadReadPtr(c, 5) || c[0] != 0xE8 || (DWORD)(c + 5) + *(DWORD *)(c + 1) != 0x60d6a0) {
         logr("modelos: no se pudo enganchar la carga del nivel (%d)", 0); return;
     }
@@ -2201,11 +3303,15 @@ static void write_ini(const char *ini)
                "; El modelo tiene que estar cargado en el nivel (mauser: U-Bahn); si no, puede no verse o colgarse.\n\n"
                "[Volcado]\nActivado=0   ; 1 = guardar cada nivel descomprimido en scripts\\research (unos 80 MB por nivel)\n\n"
                "[Rifles]\nG43=springfield\nMosin=nagan_scope\nSVT=mauser_scope\n\n"
-               "[Trucos]\n; 1 = activado al empezar. Tambien desde el menu (Insert)\nGodmode=0\nReb00=0\nPanzer=0\nStealth=0\nRatbomb=0\n\n"
+               "[Trucos]\n; 1 = activado al empezar. Tambien desde el menu (Insert)\nGodmode=0\nReb00=0\nPanzer=0\nStealth=0\nRatbomb=0\n"
+               "; 1 = asomarse a los lados con Ctrl+A y Ctrl+D (estando parado, de pie o agachado)\nAsomarse=1\n"
+               "; 1 = con automaticas y rifles sin mira, apuntar al hombro manteniendo una tecla (codigo VK: 32 = Espacio)\nApuntarAlHombro=1\nTeclaHombro=32\n\n"
                "[Modelos]\n; Modelos para los aliados y algunas armas. Los prepara PrepararAliados.bat con tu copia del juego\n"
                "Extra=%s\n\n"
                "[Seguir]\n; 1 = los que te siguen corren de verdad (0 = como el juego original)\nCorrer=1\n"
                "; Velocidad maxima de los aliados, en metros por segundo (el juego no pasa de 5; de 5 a 12)\nVelocidad=7\n\n"
+               "[Enemigos]\n; 1 = se pueden generar alemanes y rusos (0 = no cargar sus modelos)\nActivado=1\n; segundos que tardan en desaparecer los caidos que generaste, aliados o enemigos (0 = se quedan)\nRetirarCaidos=5\n\n"
+               "[Red]\n; EXPERIMENTAL: 1 = generar aliados y enemigos tambien en el coop en red (solo el anfitrion; sin probar con otros PC)\nAliados=0\n\n"
                "[HUD]\n; 1 = nombre del personaje al apuntar en todos los niveles\nNombreAlApuntar=1\n",
                "mauser,nagan,bucket,resistance1,resistance2,resistance3,resistance4,resistance5,agent1,agent4,agent5,agent8,1aresistance4,1aresistance5,scientist1,scientist2,scientist5,pilot,mechanic1,mechanic2");
     fclose(f);
@@ -2232,11 +3338,14 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
             swap_rifles(ini);
             g_dump = GetPrivateProfileIntA("Volcado", "Activado", 0, ini);
             names_init(ini);
+            en_init(ini);
             models_init(ini);
             ra_init();
             veh_init();
             rocket_init();
             hunt_init();
+            lean_init(ini);
+            pool_init();
             follow_init();
             show_names_init(ini);
             g_godOn[0] = g_godOn[1] = GetPrivateProfileIntA("Trucos", "Godmode", 0, ini) != 0;

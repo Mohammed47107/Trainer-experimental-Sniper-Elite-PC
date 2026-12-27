@@ -65,6 +65,10 @@ Para el jugador son los mismos dos soldados toda la misión. En realidad son **s
 - **Granada de humo:** existe, pero explota como una normal.
 - **Cuchillo:** funciona como arma, pero no se ve en la mano ni tiene animación de ataque.
 
+## Asomarse: el jugador casi pudo
+
+Todos los NPC saben asomarse a los lados para disparar. El jugador no, pero dentro del juego queda la mitad del trabajo hecho: las cámaras del jugador ya preguntan si está asomado para moverse a un lado, y hay una función que siempre les contesta que no. Parece una idea que se descartó. El trainer la enciende con Ctrl+A y Ctrl+D.
+
 ## El sistema de rehenes que no se usó
 El juego tiene escritos los avisos "tomar rehén" y "liberar rehén", y el código para que un NPC desarmado te siga. Pero una comprobación lo descarta para cualquiera que no sea compañero, así que el jugador nunca ve ese aviso. Solo queda la parte amable: decir "Sígueme". Aparte, level02a trae animaciones de un oficial con una víctima (`human_special_hostage_officer_talk`, `human_special_hostage_victim_rest`...).
 
@@ -95,3 +99,14 @@ El juego prevé diez agentes de la OSS. En PC solo tienen modelo cuatro: 1, 4, 5
 
 ## Los científicos
 `scientist1` es el Dr. Lohmann, `scientist5` es exclusivo de Anhalter Station y `scientist2` sale en Anhalter y en Tempelhof Airport (datos del usuario).
+
+## El ruso del bando alemán (Karlshorst)
+En level01a hay dos tanquistas rusos (`RTankCrew`) colocados por los desarrolladores en el bando alemán: al apuntarles sale "RUS", pero no se pelean con los alemanes y sí con el NKVD. Lo descubrió el usuario. Son los únicos dos así entre los más de mil soldados alemanes y rusos del juego.
+
+## El fallo que nadie vio en 20 años: cuerpos congelados
+
+El juego guarda los cuerpos de todos los personajes en cajones de 64 y los mueve uno a uno. Si se encuentra un cajón vacío, cree que ha terminado, y todos los que están en los cajones siguientes se quedan clavados en el sitio: se les ve, giran y disparan, pero no pueden andar. En la campaña nunca pasa, porque no hay tantos personajes. Salió al generar cientos de NPC con el trainer y borrarlos de golpe: el propio jugador se quedó congelado. El trainer lo corrige.
+
+## Los rusos sin gorro por culpa de una palabra
+
+Los cinco soldados rusos de camuflaje (`russian_soldier`) salen siempre con el pelo al aire. No es a propósito: el juego les asigna gorros y cascos, pero el punto de la cabeza donde se cuelgan se llama `helmet` en sus modelos y `hel` en todos los demás. El juego busca `hel`, no lo encuentra y no pone nada. Una errata de 2005. El trainer la corrige y, por primera vez, llevan puesto lo que les tocaba.
