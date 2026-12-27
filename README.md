@@ -19,10 +19,11 @@ Menú encima del juego con **Insert**, **¿** o **Ctrl+M**. Se maneja con las fl
 
 - **Armas, munición y objetos**, incluidos algunos que el jugador no puede conseguir normalmente.
 - **Godmode** (tecla **Supr**).
+- **Fuego amigo** SI / NO: si está encendido, tú y los tuyos os podéis herir. En el coop en red, solo si eres el anfitrión.
 - **Noclip** (tecla **Av Pág**): volar y atravesar paredes hacia donde miras; con Mayús, más rápido. Solo en campaña y coop local.
 - **Asomarse** (**Ctrl+A** izquierda, **Ctrl+D** derecha): mantén pulsado, estando parado, de pie o agachado. El jugador usa las mismas animaciones con las que se asoman los NPC y da el mismo paso hacia el lado (hasta 0,7 m, o menos si hay una pared), también con la mira. Al soltar vuelve al punto de partida. Se apaga en el menú o con `Asomarse=0` en `[Trucos]`. Solo en campaña y coop local (jugador 1).
 - **Apuntar al hombro** (mantener **Espacio**): con PPSh-41, MP-40, MG-42, DP-28 y los rifles sin mira, el jugador levanta el arma como los NPC en vez de disparar desde la cadera. También asomado. El botón derecho sigue siendo la mira de siempre. Se apaga en el menú o con `ApuntarAlHombro=0` en `[Trucos]`; ahí también se cambia la tecla (`TeclaHombro`, código VK).
-- **Trucos** que ya trae el juego: Reb00, Panzer, Stealth y Ratbomb.
+- **Trucos** que ya trae el juego: Reb00, Panzer, Stealth y Ratbomb. En el coop en red también valen las casillas de Reb00 (modo dios, munición...), si el anfitrión las permite, y Panzer y Stealth, si eres el anfitrión.
 - **Generar aliados (experimental)**: hacer aparecer soldados de la resistencia, agentes de la OSS y civiles, con el arma que elijas y 5 granadas cada uno. También repartidos por el mapa, hasta 500 de una vez, con personaje y arma al azar (MP-40 o MG-42; uno de cada diez, un rifle, la mitad de las veces el SVT). Se puede ajustar su puntería, hacerlos inmortales y pedirles que te sigan, que se queden donde están o que vayan libres por el mapa a buscar enemigos.
 - **Generar enemigos (experimental)**: alemanes, rusos o los dos, hasta 500 de una vez, en los puntos de aparición de cada nivel, lejos de ti, con uniforme y accesorios como los del juego y un arma al azar de su bando (rifle, uno de cada cinco). Se ajusta la puntería y si salen a cazar.
 - **Los caídos que generaste desaparecen** a los 5 segundos, para que no se acumulen. El tiempo se cambia en el menú de enemigos o con `RetirarCaidos` en `[Enemigos]` (0 = se quedan). Los del propio nivel no se tocan.

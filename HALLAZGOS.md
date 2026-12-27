@@ -49,8 +49,9 @@ Funciona con fusiles y pistolas: el trainer pide el soltado con 0x56ae60 desde l
 
 ## Trucos del juego (2026-12-23)
 - **Nombres de jugador:** 0x611850 compara el nombre del perfil con textos UTF-16 en 0x733754 y guarda un bit en perfil+0xe28: 1 panzer, 2 stealth, 4 ratbomb, 8 cualquier nombre que empiece por reb00. Valen también unidos (reb00panzer, reb00stealth, reb00ratbomb: los dos trucos a la vez). En esa comprobación no hay más nombres. Con reb00, 0x611940 además desbloquea misiones en el perfil (+0xf64).
-- **Consultas:** 0x60d8b0 panzer, 0x60d990 stealth, 0x60d920 ratbomb, 0x60da00 reb00 (página 0x58 en el menú de pausa), 0x60da70 alguno (marca perfil+0xfbf). Solo en un jugador y coop local (0x60d650 = partida en red).
+- **Consultas:** 0x60d8b0 panzer, 0x60d990 stealth, 0x60d920 ratbomb, 0x60da00 reb00 (página 0x58 en el menú de pausa), 0x60da70 alguno (marca perfil+0xfbf). Solo en un jugador y coop local (0x60d650 = partida en red); el trainer permite Panzer y Stealth también en el coop en red si este PC es el anfitrión (los decide el servidor), y las casillas de Reb00 si la comprobación de red de 0x56c4b3 las deja pasar.
 - **Menú Reb00:** bits de jugador local+0x74: 0 dios, 1 silencio, 2 invisible, 3 munición, 4 proyectiles. Los alternan 0x563ec0 + 0x10 * bit, que mandan el mensaje 0x800d al personaje (0x56c4b0: +0x238). La correspondencia sale del orden de las casillas y los textos.
+- **Fuego amigo:** 0x60ea70 devuelve por cuánto se multiplica el daño a alguien del mismo bando, de 0 a 1. En la campaña sale del perfil (+0xfb1: 0 o 1); en red, de las opciones del modo (+0xe4, "Daño por fuego amigo"), que en el coop vale 0. La usan 0x5251a8 (cálculo del daño, en el servidor; el bando lo compara 0x60df70) y 0x560b1f (si se nota el golpe, en cada PC). El menú engancha la función y contesta 0 o 1; en red solo si este PC es el anfitrión.
 - El trainer engancha las cuatro consultas (sin tocar el perfil ni la marca) y alterna los bits desde 0x568a90.
 
 ## Modelos que el nivel no trae (2026-12-23)

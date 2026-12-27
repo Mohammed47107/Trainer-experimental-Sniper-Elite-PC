@@ -262,6 +262,7 @@ static MENTRY g_m0[] = {
     {"Permitir soltar fusiles y pistolas", 0, 1, -21},
     {"Aliados (experimental)", 0, 0, 6},
     {"Godmode (invulnerable) - Supr", 0, 0, -22},
+    {"Fuego amigo", 0, 0, -28},
     {"Atravesar paredes (noclip) - Av Pag", 0, 0, -25},
     {"Asomarse - Ctrl+A / Ctrl+D", 0, 0, -26},
     {"Apuntar al hombro (Espacio)", 0, 0, -27},
@@ -541,15 +542,18 @@ static void show_names_init(const char *ini)
  * 2 stealth, 4 ratbomb, 8 reb00 (no hay mas). El juego los consulta con cuatro funciones sin parametros: 0x60d8b0
  * (panzer), 0x60d990 (stealth), 0x60d920 (ratbomb) y 0x60da00 (reb00: anade la pagina "Trucos" al menu de pausa).
  * El trainer contesta que si en ellas, sin tocar el perfil; tampoco toca 0x60da70 ("algun truco"), que marca el perfil
- * como tramposo (+0xfbf). Con 0x60d650 (partida en red) el juego no los permite y el trainer tampoco.
+ * como tramposo (+0xfbf). Con 0x60d650 (partida en red) el juego no los permite y el trainer tampoco, salvo Panzer y
+ * Stealth en el coop en red (modo 4 en 0x7e33b0) si este PC es el anfitrion (0x804a14): los decide el servidor, asi que
+ * valen para los tiros de todos.
  * Casillas del menu Reb00: bits de jugador local+0x74 (0 dios, 1 silencio, 2 invisible, 3 municion, 4 proyectiles),
  * que alternan 0x563ec0 + 0x10 * bit (y avisan al personaje con el mensaje 0x800d); se llaman en el hilo del juego. */
 static const char *const g_nameKey[4] = {"Panzer", "Stealth", "Ratbomb", "Reb00"};
 static volatile int g_nameOn[4];
 static PFN_CHEAT g_oName[4];
+static int name_net(int i) { return i < 2 && *(DWORD *)0x7e33b0 == 4 && *(BYTE *)0x804a14; }
 static char name_query(int i)
 {
-    if (g_nameOn[i] && !((PFN_CHEAT)0x60d650)()) return 1;
+    if (g_nameOn[i] && (!((PFN_CHEAT)0x60d650)() || name_net(i))) return 1;
     return g_oName[i]();
 }
 static char __cdecl hkPanzer(void) { return name_query(0); }
@@ -572,9 +576,39 @@ static void name_toggle(int i)
 {
     if (!g_oName[i]) { snprintf(g_msg, sizeof g_msg, "%s: no disponible en este exe", g_nameKey[i]); return; }
     g_nameOn[i] = !g_nameOn[i];
-    if (i == 3 && g_nameOn[i]) snprintf(g_msg, sizeof g_msg, "Reb00: vuelve a abrir la pausa para verlo");
+    if (((PFN_CHEAT)0x60d650)() && !name_net(i))
+        snprintf(g_msg, sizeof g_msg, i < 2 ? "%s: en red, solo en el coop y si eres el anfitrion" : "%s: no funciona en red", g_nameKey[i]);
+    else if (i == 3 && g_nameOn[i]) snprintf(g_msg, sizeof g_msg, "Reb00: vuelve a abrir la pausa para verlo");
     else snprintf(g_msg, sizeof g_msg, "%s: %s", g_nameKey[i], g_nameOn[i] ? "activado" : "desactivado");
     logr(g_nameOn[i] ? "trucos: nombre %d activado" : "trucos: nombre %d desactivado", i);
+}
+/* ---- Fuego amigo ----
+ * Al calcular el dano (0x5251a8) el juego pregunta a 0x60ea70 por cuanto se multiplica el de alguien del mismo bando, de 0 a 1:
+ * en la campana, la opcion del perfil (+0xfb1: 0 o 1); en red, "Dano por fuego amigo" (opciones del modo +0xe4), que en el coop
+ * vale 0. Desde el menu se contesta 0 o 1. En red solo cuenta en el PC del anfitrion, que es quien calcula el dano */
+typedef float (__cdecl *PFN_FF)(void);
+static PFN_FF g_oFF;
+static volatile int g_ff = -1;   /* -1 = lo que diga el juego */
+static int ff_here(void) { return !((PFN_CHEAT)0x60d650)() || (*(DWORD *)0x7e33b0 == 4 && *(BYTE *)0x804a14); }
+static float __cdecl hkFF(void) { return g_ff >= 0 && ff_here() ? (float)g_ff : g_oFF(); }
+static int ff_on(void)
+{
+    if (!g_oFF || !*(BYTE *)0x7e3311) return g_ff > 0;   /* sin partida: aun no hay opciones que mirar */
+    return hkFF() > 0.f;
+}
+static void ff_toggle(void)
+{
+    if (!g_oFF) { snprintf(g_msg, sizeof g_msg, "Fuego amigo: no disponible en este exe"); return; }
+    if (*(BYTE *)0x7e3311 && !ff_here()) { snprintf(g_msg, sizeof g_msg, "En red, solo en el coop y si eres el anfitrion"); return; }
+    g_ff = !ff_on();
+    snprintf(g_msg, sizeof g_msg, g_ff ? "Fuego amigo: SI, puedes herir a los tuyos" : "Fuego amigo: NO, los tuyos no reciben dano");
+    logr("fuego amigo: %d", g_ff);
+}
+static void ff_init(void)
+{
+    static const BYTE e[] = {0xa0, 0x74, 0x3f, 0x7e, 0x00};
+    g_oFF = (PFN_FF)detour(0x60ea70, (void *)hkFF, 5, e);
+    if (!g_oFF) logr("fuego amigo: no se pudo enganchar", 0);
 }
 static volatile LONG g_bitReq[2]; /* casillas pendientes de alternar, por jugador */
 static int bit_on(int b)
@@ -582,6 +616,16 @@ static int bit_on(int b)
     int i = sel_player();
     BYTE *p = local_at(i);
     return p ? ((*(DWORD *)(p + 0x74) ^ (DWORD)g_bitReq[i]) >> b) & 1 : 0;
+}
+/* en red, el personaje solo acepta las casillas si la pregunta "es partida en red?" de 0x56c4b3 (0x56c4b0, mensaje 0x800d)
+ * contesta que no. El juego original contesta siempre que si; se le hace la misma pregunta que hara el, sea quien sea el que
+ * conteste, para no decir "activado" si se va a rechazar */
+static int bits_denied(void)
+{
+    BYTE *c = (BYTE *)0x56c4b3;
+    if (!((PFN_CHEAT)0x60d650)()) return 0;
+    if (*(DWORD *)0x7e33b0 != 4 || IsBadReadPtr(c, 5) || c[0] != 0xE8) return 1;
+    return ((PFN_CHEAT)(c + 5 + *(int *)(c + 1)))() != 0;
 }
 static void bit_toggle(int b, const char *label)
 {
@@ -592,7 +636,7 @@ static void bit_toggle(int b, const char *label)
         snprintf(g_msg, sizeof g_msg, "No disponible en este exe"); return;
     }
     if (!local_at(i)) { snprintf(g_msg, sizeof g_msg, "Aun no hay jugador: entra en una mision"); return; }
-    if (((PFN_CHEAT)0x60d650)()) { snprintf(g_msg, sizeof g_msg, "El juego no permite trucos en red"); return; }
+    if (bits_denied()) { snprintf(g_msg, sizeof g_msg, "En red, solo en el coop y si el anfitrion permite Reb00"); return; }
     __sync_fetch_and_xor(&g_bitReq[i], 1L << b);
     snprintf(g_msg, sizeof g_msg, "%s: %s", label, bit_on(b) ? "activado" : "desactivado");
 }
@@ -2794,6 +2838,7 @@ static void menu_select(void)
     }
     else if (e->sub == -22) god_toggle();
     else if (e->sub == -25) nc_toggle();
+    else if (e->sub == -28) ff_toggle();
     else if (e->sub == -27) {
         g_aimOn = !g_aimOn;
         snprintf(g_msg, sizeof g_msg, g_aimOn ? "Apuntar al hombro: manten la tecla (Espacio)" : "Apuntar al hombro desactivado");
@@ -2863,6 +2908,7 @@ static void menu_paint(HWND h)
         if (e->sub > 0) text(dc, 12, y, MW - 24, ROWH, ">", fg, DT_RIGHT);
         else if (e->sub == -21) text(dc, 12, y, MW - 24, ROWH, e->qty ? "SI" : "NO", on ? RGB(120, 18, 18) : RGB(200, 160, 60), DT_RIGHT);
         else if (e->sub == -22) text(dc, 12, y, MW - 24, ROWH, g_godOn[sel_player()] ? "SI" : "NO", on ? RGB(120, 18, 18) : RGB(200, 160, 60), DT_RIGHT);
+        else if (e->sub == -28) text(dc, 12, y, MW - 24, ROWH, ff_on() ? "SI" : "NO", on ? RGB(120, 18, 18) : RGB(200, 160, 60), DT_RIGHT);
         else if (e->sub == -25) text(dc, 12, y, MW - 24, ROWH, g_ncOn[sel_player()] ? "SI" : "NO", on ? RGB(120, 18, 18) : RGB(200, 160, 60), DT_RIGHT);
         else if (e->sub == -26) text(dc, 12, y, MW - 24, ROWH, g_leanOn ? "SI" : "NO", on ? RGB(120, 18, 18) : RGB(200, 160, 60), DT_RIGHT);
         else if (e->sub == -27) text(dc, 12, y, MW - 24, ROWH, g_aimOn ? "SI" : "NO", on ? RGB(120, 18, 18) : RGB(200, 160, 60), DT_RIGHT);
@@ -3338,6 +3384,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
             swap_rifles(ini);
             g_dump = GetPrivateProfileIntA("Volcado", "Activado", 0, ini);
             names_init(ini);
+            ff_init();
             en_init(ini);
             models_init(ini);
             ra_init();
